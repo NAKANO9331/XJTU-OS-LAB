@@ -5,533 +5,533 @@
 #include <sys/ioctl.h>
 #include <sys/file.h>
 #include <termios.h>
-#include <unistd.h> // ÓÃÓÚ STDIN_FILENO
+#include <unistd.h> // ç”¨äº STDIN_FILENO
 
-// ÎÄ¼şÏµÍ³Ïà¹Øºê¶¨Òå
-#define blocks 4611            // ×Ü¿éÊı (1+1+1+512+4096)
-#define blocksiz 512           // Ã¿¿é´óĞ¡ (×Ö½ÚÊı)
-#define inodesiz 64            // Ë÷Òı½Úµã´óĞ¡ (×Ö½ÚÊı)
-#define data_begin_block 515   // Êı¾İ¿éÆğÊ¼¿éºÅ
-#define dirsiz 32              // Ä¿Â¼Ïî³¤¶È (×Ö½ÚÊı)
-#define EXT2_NAME_LEN 15       // ÎÄ¼şÃû×î´ó³¤¶È
-#define PATH "MY_DISK"           // ĞéÄâ´ÅÅÌÎÄ¼şÂ·¾¶
+// æ–‡ä»¶ç³»ç»Ÿç›¸å…³å®å®šä¹‰
+#define blocks 4611            // æ€»å—æ•° (1+1+1+512+4096)
+#define blocksiz 512           // æ¯å—å¤§å° (å­—èŠ‚æ•°)
+#define inodesiz 64            // ç´¢å¼•èŠ‚ç‚¹å¤§å° (å­—èŠ‚æ•°)
+#define data_begin_block 515   // æ•°æ®å—èµ·å§‹å—å·
+#define dirsiz 32              // ç›®å½•é¡¹é•¿åº¦ (å­—èŠ‚æ•°)
+#define EXT2_NAME_LEN 15       // æ–‡ä»¶åæœ€å¤§é•¿åº¦
+#define PATH "MY_DISK"           // è™šæ‹Ÿç£ç›˜æ–‡ä»¶è·¯å¾„
 
-// ×éÃèÊö·û½á¹¹Ìå£¬ÃèÊöÎÄ¼şÏµÍ³×éµÄÏà¹ØĞÅÏ¢£¬Õ¼ 68 ×Ö½Ú
+// ç»„æè¿°ç¬¦ç»“æ„ä½“ï¼Œæè¿°æ–‡ä»¶ç³»ç»Ÿç»„çš„ç›¸å…³ä¿¡æ¯ï¼Œå  68 å­—èŠ‚
 typedef struct ext2_group_desc {
-    char bg_volume_name[16];  // ¾íÃû
-    int bg_block_bitmap;      // ¿éÎ»Í¼ËùÔÚ¿éºÅ
-    int bg_inode_bitmap;      // Ë÷Òı½ÚµãÎ»Í¼ËùÔÚ¿éºÅ
-    int bg_inode_table;       // Ë÷Òı½Úµã±íÆğÊ¼¿éºÅ
-    int bg_free_blocks_count; // ×éÄÚ¿ÕÏĞ¿éÊı
-    int bg_free_inodes_count; // ×éÄÚ¿ÕÏĞË÷Òı½ÚµãÊı
-    int bg_used_dirs_count;   // ×éÄÚÄ¿Â¼Êı
-    char password[16];             // ÎÄ¼şÏµÍ³ÃÜÂë
-    char bg_pad[36];          // Ìî³ä 
+    char bg_volume_name[16];  // å·å
+    int bg_block_bitmap;      // å—ä½å›¾æ‰€åœ¨å—å·
+    int bg_inode_bitmap;      // ç´¢å¼•èŠ‚ç‚¹ä½å›¾æ‰€åœ¨å—å·
+    int bg_inode_table;       // ç´¢å¼•èŠ‚ç‚¹è¡¨èµ·å§‹å—å·
+    int bg_free_blocks_count; // ç»„å†…ç©ºé—²å—æ•°
+    int bg_free_inodes_count; // ç»„å†…ç©ºé—²ç´¢å¼•èŠ‚ç‚¹æ•°
+    int bg_used_dirs_count;   // ç»„å†…ç›®å½•æ•°
+    char password[16];             // æ–‡ä»¶ç³»ç»Ÿå¯†ç 
+    char bg_pad[36];          // å¡«å…… 
 } ext2_group_desc;
 
-// Ë÷Òı½Úµã½á¹¹Ìå£¬ÃèÊöÎÄ¼ş»òÄ¿Â¼µÄÔªÊı¾İ£¬Õ¼ 64 ×Ö½Ú
+// ç´¢å¼•èŠ‚ç‚¹ç»“æ„ä½“ï¼Œæè¿°æ–‡ä»¶æˆ–ç›®å½•çš„å…ƒæ•°æ®ï¼Œå  64 å­—èŠ‚
 typedef struct ext2_inode {
-    int i_mode;     // ÎÄ¼şÀàĞÍºÍ·ÃÎÊÈ¨ÏŞ (1: ÆÕÍ¨ÎÄ¼ş, 2: Ä¿Â¼)
-    int i_blocks;   // ÎÄ¼şÄÚÈİÕ¼ÓÃµÄÊı¾İ¿éÊıÁ¿
-    int i_size;     // ÎÄ¼ş´óĞ¡ (×Ö½Ú)
-    time_t i_atime; // ÎÄ¼ş×î½ü·ÃÎÊÊ±¼ä
-    time_t i_ctime; // ÎÄ¼ş´´½¨Ê±¼ä
-    time_t i_mtime; // ÎÄ¼ş×î½üĞŞ¸ÄÊ±¼ä
-    time_t i_dtime; // ÎÄ¼şÉ¾³ıÊ±¼ä
-    int i_block[8]; // Êı¾İ¿éÖ¸ÕëÊı×é (°üÀ¨Ö±½ÓË÷ÒıºÍ¼ä½ÓË÷Òı)
-    char i_pad[36]; // Ìî³ä 
+    int i_mode;     // æ–‡ä»¶ç±»å‹å’Œè®¿é—®æƒé™ (1: æ™®é€šæ–‡ä»¶, 2: ç›®å½•)
+    int i_blocks;   // æ–‡ä»¶å†…å®¹å ç”¨çš„æ•°æ®å—æ•°é‡
+    int i_size;     // æ–‡ä»¶å¤§å° (å­—èŠ‚)
+    time_t i_atime; // æ–‡ä»¶æœ€è¿‘è®¿é—®æ—¶é—´
+    time_t i_ctime; // æ–‡ä»¶åˆ›å»ºæ—¶é—´
+    time_t i_mtime; // æ–‡ä»¶æœ€è¿‘ä¿®æ”¹æ—¶é—´
+    time_t i_dtime; // æ–‡ä»¶åˆ é™¤æ—¶é—´
+    int i_block[8]; // æ•°æ®å—æŒ‡é’ˆæ•°ç»„ (åŒ…æ‹¬ç›´æ¥ç´¢å¼•å’Œé—´æ¥ç´¢å¼•)
+    char i_pad[36]; // å¡«å…… 
 } ext2_inode;
 
-// Ä¿Â¼Ïî½á¹¹Ìå£¬ÃèÊöÄ¿Â¼ÖĞµÄÒ»¸öÎÄ¼ş»ò×ÓÄ¿Â¼£¬Õ¼ 32 ×Ö½Ú
+// ç›®å½•é¡¹ç»“æ„ä½“ï¼Œæè¿°ç›®å½•ä¸­çš„ä¸€ä¸ªæ–‡ä»¶æˆ–å­ç›®å½•ï¼Œå  32 å­—èŠ‚
 typedef struct ext2_dir_entry {
-    int inode;                // ¹ØÁªµÄË÷Òı½ÚµãºÅ
-    int rec_len;              // Ä¿Â¼Ïî³¤¶È
-    int name_len;             // ÎÄ¼şÃû³¤¶È
-    int file_type;            // ÎÄ¼şÀàĞÍ (1: ÆÕÍ¨ÎÄ¼ş, 2: Ä¿Â¼)
-    char name[EXT2_NAME_LEN]; // ÎÄ¼şÃû
-    char dir_pad;             // Ìî³ä
+    int inode;                // å…³è”çš„ç´¢å¼•èŠ‚ç‚¹å·
+    int rec_len;              // ç›®å½•é¡¹é•¿åº¦
+    int name_len;             // æ–‡ä»¶åé•¿åº¦
+    int file_type;            // æ–‡ä»¶ç±»å‹ (1: æ™®é€šæ–‡ä»¶, 2: ç›®å½•)
+    char name[EXT2_NAME_LEN]; // æ–‡ä»¶å
+    char dir_pad;             // å¡«å……
 } ext2_dir_entry;
 
-// È«¾Ö±äÁ¿¶¨Òå
-ext2_group_desc group_desc;      // ×éÃèÊö·ûÊµÀı
-ext2_inode inode;                // Ë÷Òı½ÚµãÊµÀı
-ext2_dir_entry dir;              // Ä¿Â¼ÏîÊµÀı (´æ´¢ÎÄ¼ş»òÄ¿Â¼µÄÔªÊı¾İ)
-FILE *f;                         // ÎÄ¼şÖ¸Õë (ÓÃÓÚÎÄ¼şÏµÍ³²Ù×÷)
-unsigned int last_allco_inode = 0; // ÉÏ´Î·ÖÅäµÄË÷Òı½ÚµãºÅ
-unsigned int last_allco_block = 0; // ÉÏ´Î·ÖÅäµÄÊı¾İ¿éºÅ
+// å…¨å±€å˜é‡å®šä¹‰
+ext2_group_desc group_desc;      // ç»„æè¿°ç¬¦å®ä¾‹
+ext2_inode inode;                // ç´¢å¼•èŠ‚ç‚¹å®ä¾‹
+ext2_dir_entry dir;              // ç›®å½•é¡¹å®ä¾‹ (å­˜å‚¨æ–‡ä»¶æˆ–ç›®å½•çš„å…ƒæ•°æ®)
+FILE *f;                         // æ–‡ä»¶æŒ‡é’ˆ (ç”¨äºæ–‡ä»¶ç³»ç»Ÿæ“ä½œ)
+unsigned int last_allco_inode = 0; // ä¸Šæ¬¡åˆ†é…çš„ç´¢å¼•èŠ‚ç‚¹å·
+unsigned int last_allco_block = 0; // ä¸Šæ¬¡åˆ†é…çš„æ•°æ®å—å·
 
-/**********µÚÒ»²¿·Ö**********/
-/**********³õÊ¼»¯Ä£ÄâÎÄ¼şÏµÍ³³ÌĞòÉè¼Æ**********/
+/**********ç¬¬ä¸€éƒ¨åˆ†**********/
+/**********åˆå§‹åŒ–æ¨¡æ‹Ÿæ–‡ä»¶ç³»ç»Ÿç¨‹åºè®¾è®¡**********/
 
-/*´ÓÎÄ¼şÏµÍ³ÖĞ¶ÁÈ¡¸ùÄ¿Â¼µÄ inode Êı¾İ£¬²¢½«Æä´æ´¢µ½ cu Ö¸ÕëËùÖ¸µÄ ext2_inode ½á¹¹ÌåÖĞ¡£*/
+/*ä»æ–‡ä»¶ç³»ç»Ÿä¸­è¯»å–æ ¹ç›®å½•çš„ inode æ•°æ®ï¼Œå¹¶å°†å…¶å­˜å‚¨åˆ° cu æŒ‡é’ˆæ‰€æŒ‡çš„ ext2_inode ç»“æ„ä½“ä¸­ã€‚*/
 int initialize(ext2_inode *cu)
 {
-    f = fopen(PATH, "r+");                          // ´ò¿ªÎÄ¼şÒÔ¶ÁĞ´Ä£Ê½²Ù×÷
-    fseek(f, 3 * blocksiz, 0);                      // ¶¨Î»µ½µÚ 3 ¸ö¿é£¬¶ÁÈ¡¸ùÄ¿Â¼µÄ inode
-    fread(cu, sizeof(ext2_inode), 1, f);            // ½«Êı¾İ¶ÁÈë cu Ö¸ÕëËùÖ¸µÄ½á¹¹Ìå
-    fclose(f);                                      // ¹Ø±ÕÎÄ¼ş
+    f = fopen(PATH, "r+");                          // æ‰“å¼€æ–‡ä»¶ä»¥è¯»å†™æ¨¡å¼æ“ä½œ
+    fseek(f, 3 * blocksiz, 0);                      // å®šä½åˆ°ç¬¬ 3 ä¸ªå—ï¼Œè¯»å–æ ¹ç›®å½•çš„ inode
+    fread(cu, sizeof(ext2_inode), 1, f);            // å°†æ•°æ®è¯»å…¥ cu æŒ‡é’ˆæ‰€æŒ‡çš„ç»“æ„ä½“
+    fclose(f);                                      // å…³é—­æ–‡ä»¶
     return 0;
 }
 
-/*²¶»ñÓÃ»§ÊäÈë×Ö·û£¬²»ÏÔÊ¾ÊäÈëÄÚÈİ¡£*/
+/*æ•è·ç”¨æˆ·è¾“å…¥å­—ç¬¦ï¼Œä¸æ˜¾ç¤ºè¾“å…¥å†…å®¹ã€‚*/
 int getch() {
-    int ch; // ÓÃÓÚ±£´æ¶ÁÈ¡µÄ×Ö·û
-    struct termios oldt, newt; // ÖÕ¶Ë²ÎÊı½á¹¹Ìå£¬ÓÃÓÚ±£´æºÍĞŞ¸ÄÖÕ¶ËÉèÖÃ
+    int ch; // ç”¨äºä¿å­˜è¯»å–çš„å­—ç¬¦
+    struct termios oldt, newt; // ç»ˆç«¯å‚æ•°ç»“æ„ä½“ï¼Œç”¨äºä¿å­˜å’Œä¿®æ”¹ç»ˆç«¯è®¾ç½®
 
-    // »ñÈ¡µ±Ç°ÖÕ¶ËµÄ²ÎÊıÉèÖÃ£¬²¢±£´æµ½ `oldt` ÖĞ
-    // STDIN_FILENO ÊÇ±ê×¼ÊäÈë£¨ÎÄ¼şÃèÊö·û 0£©
+    // è·å–å½“å‰ç»ˆç«¯çš„å‚æ•°è®¾ç½®ï¼Œå¹¶ä¿å­˜åˆ° `oldt` ä¸­
+    // STDIN_FILENO æ˜¯æ ‡å‡†è¾“å…¥ï¼ˆæ–‡ä»¶æè¿°ç¬¦ 0ï¼‰
     tcgetattr(STDIN_FILENO, &oldt);
-    // ¸´ÖÆµ±Ç°ÖÕ¶ËÉèÖÃµ½ `newt`£¬×¼±¸ĞŞ¸Ä
+    // å¤åˆ¶å½“å‰ç»ˆç«¯è®¾ç½®åˆ° `newt`ï¼Œå‡†å¤‡ä¿®æ”¹
     newt = oldt;
-    // ĞŞ¸ÄÖÕ¶ËÉèÖÃ£º
-    // ¹Ø±Õ»ØÏÔ£¨ECHO£©: ÊäÈë×Ö·û²»»áÔÚÖÕ¶ËÏÔÊ¾
-    // ¹Ø±Õ¹æ·¶Ä£Ê½£¨ICANON£©£ºÊäÈë×Ö·û²»ĞèÒª°´ Enter ¼ü¼´¿É¶ÁÈ¡
+    // ä¿®æ”¹ç»ˆç«¯è®¾ç½®ï¼š
+    // å…³é—­å›æ˜¾ï¼ˆECHOï¼‰: è¾“å…¥å­—ç¬¦ä¸ä¼šåœ¨ç»ˆç«¯æ˜¾ç¤º
+    // å…³é—­è§„èŒƒæ¨¡å¼ï¼ˆICANONï¼‰ï¼šè¾“å…¥å­—ç¬¦ä¸éœ€è¦æŒ‰ Enter é”®å³å¯è¯»å–
     newt.c_lflag &= ~(ECHO | ICANON);
-    // ½«ĞŞ¸ÄºóµÄ²ÎÊıÁ¢¼´ÉúĞ§µ½ÖÕ¶Ë£¬TCSANOW ±íÊ¾Á¢¼´ÉúĞ§
+    // å°†ä¿®æ”¹åçš„å‚æ•°ç«‹å³ç”Ÿæ•ˆåˆ°ç»ˆç«¯ï¼ŒTCSANOW è¡¨ç¤ºç«‹å³ç”Ÿæ•ˆ
     tcsetattr(STDIN_FILENO, TCSANOW, &newt);
-    // ´Ó±ê×¼ÊäÈë¶ÁÈ¡µ¥¸ö×Ö·û
+    // ä»æ ‡å‡†è¾“å…¥è¯»å–å•ä¸ªå­—ç¬¦
     ch = getchar();
-    // »Ö¸´Ô­Ê¼ÖÕ¶ËÉèÖÃ£¨ÈçÆôÓÃ»ØÏÔºÍ¹æ·¶Ä£Ê½£©
+    // æ¢å¤åŸå§‹ç»ˆç«¯è®¾ç½®ï¼ˆå¦‚å¯ç”¨å›æ˜¾å’Œè§„èŒƒæ¨¡å¼ï¼‰
     tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
-    // ·µ»ØÓÃ»§ÊäÈëµÄ×Ö·û
+    // è¿”å›ç”¨æˆ·è¾“å…¥çš„å­—ç¬¦
     return ch;
 }
 
-/*ÍË³öÏÔÊ¾º¯Êı£¬Êä³ö¸ĞĞ»ĞÅÏ¢²¢ÍË³ö*/
+/*é€€å‡ºæ˜¾ç¤ºå‡½æ•°ï¼Œè¾“å‡ºæ„Ÿè°¢ä¿¡æ¯å¹¶é€€å‡º*/
 void exitdisplay()
 {
-    printf("¸ĞĞ»Ê¹ÓÃ~ °İ°İÄó£¡\n");
+    printf("æ„Ÿè°¢ä½¿ç”¨~ æ‹œæ‹œæï¼\n");
     return;
 }
 
 int format(ext2_inode *current);
-/*³õÊ¼»¯ÎÄ¼şÏµÍ³,Èç¹ûÎÄ¼şÏµÍ³³õÊ¼»¯³É¹¦£¬·µ»Ø 0;Èç¹ûÎÄ¼şÏµÍ³³õÊ¼»¯Ê§°Ü£¬·µ»Ø 1*/
+/*åˆå§‹åŒ–æ–‡ä»¶ç³»ç»Ÿ,å¦‚æœæ–‡ä»¶ç³»ç»Ÿåˆå§‹åŒ–æˆåŠŸï¼Œè¿”å› 0;å¦‚æœæ–‡ä»¶ç³»ç»Ÿåˆå§‹åŒ–å¤±è´¥ï¼Œè¿”å› 1*/
 int initfs(ext2_inode *cu)
 {
     f = fopen(PATH, "r+");
-    if (f == NULL) // Èç¹ûÎÄ¼şÏµÍ³ÎÄ¼ş²»´æÔÚ
+    if (f == NULL) // å¦‚æœæ–‡ä»¶ç³»ç»Ÿæ–‡ä»¶ä¸å­˜åœ¨
     {
-        char ch; // ÓÃÓÚ´æ´¢ÓÃ»§ÊäÈëµÄÃüÁî
+        char ch; // ç”¨äºå­˜å‚¨ç”¨æˆ·è¾“å…¥çš„å‘½ä»¤
         int i;
-        printf("Î´ÕÒµ½ÎÄ¼şÏµÍ³¡£ÊÇ·ñÒª´´½¨Ò»¸öĞÂµÄÎÄ¼şÏµÍ³£¿\n[Y/N]");
+        printf("æœªæ‰¾åˆ°æ–‡ä»¶ç³»ç»Ÿã€‚æ˜¯å¦è¦åˆ›å»ºä¸€ä¸ªæ–°çš„æ–‡ä»¶ç³»ç»Ÿï¼Ÿ\n[Y/N]");
         i = 1;
-        while (i) // Ñ­»·µÈ´ıÓÃ»§ÊäÈë
+        while (i) // å¾ªç¯ç­‰å¾…ç”¨æˆ·è¾“å…¥
         {
-            scanf("%c", &ch); // »ñÈ¡ÓÃ»§ÊäÈë
+            scanf("%c", &ch); // è·å–ç”¨æˆ·è¾“å…¥
             switch (ch)
             {
             case 'Y':
-            case 'y': // ÓÃ»§Ñ¡Ôñ´´½¨ĞÂÎÄ¼şÏµÍ³
-                if (format(cu) != 0) // ¸ñÊ½»¯ÎÄ¼şÏµÍ³
-                    return 1; // ¸ñÊ½»¯Ê§°Ü£¬·µ»Ø 1
-                f = fopen(PATH, "r"); // ´ò¿ªÎÄ¼ş
-                i = 0; // Í£Ö¹Ñ­»·
+            case 'y': // ç”¨æˆ·é€‰æ‹©åˆ›å»ºæ–°æ–‡ä»¶ç³»ç»Ÿ
+                if (format(cu) != 0) // æ ¼å¼åŒ–æ–‡ä»¶ç³»ç»Ÿ
+                    return 1; // æ ¼å¼åŒ–å¤±è´¥ï¼Œè¿”å› 1
+                f = fopen(PATH, "r"); // æ‰“å¼€æ–‡ä»¶
+                i = 0; // åœæ­¢å¾ªç¯
                 break;
             case 'N':
-            case 'n': // ÓÃ»§Ñ¡Ôñ²»´´½¨ÎÄ¼şÏµÍ³
-                exitdisplay(); // ÏÔÊ¾ÍË³öĞÅÏ¢
-                return 1; // ·µ»Ø 1£¬±íÊ¾³õÊ¼»¯Ê§°Ü
+            case 'n': // ç”¨æˆ·é€‰æ‹©ä¸åˆ›å»ºæ–‡ä»¶ç³»ç»Ÿ
+                exitdisplay(); // æ˜¾ç¤ºé€€å‡ºä¿¡æ¯
+                return 1; // è¿”å› 1ï¼Œè¡¨ç¤ºåˆå§‹åŒ–å¤±è´¥
             default:
-                printf("ÎŞĞ§ÃüÁî£¬ÇëÖØĞÂÊäÈë\n"); // ÊäÈëÎŞĞ§ÃüÁî£¬ÌáÊ¾ÓÃ»§
+                printf("æ— æ•ˆå‘½ä»¤ï¼Œè¯·é‡æ–°è¾“å…¥\n"); // è¾“å…¥æ— æ•ˆå‘½ä»¤ï¼Œæç¤ºç”¨æˆ·
                 break;
             }
         }
     }
 
-    // Èç¹ûÎÄ¼ş´æÔÚ£¬¶ÁÈ¡ÎÄ¼şÏµÍ³ĞÅÏ¢
+    // å¦‚æœæ–‡ä»¶å­˜åœ¨ï¼Œè¯»å–æ–‡ä»¶ç³»ç»Ÿä¿¡æ¯
     fseek(f, 0, SEEK_SET);
-    fread(&group_desc, sizeof(ext2_group_desc), 1, f); // ¶ÁÈ¡×éÃèÊö·û
+    fread(&group_desc, sizeof(ext2_group_desc), 1, f); // è¯»å–ç»„æè¿°ç¬¦
     fseek(f, 3 * blocksiz, SEEK_SET);
-    fread(&inode, sizeof(ext2_inode), 1, f); // ¶ÁÈ¡¸ùÄ¿Â¼µÄË÷Òı½Úµã
+    fread(&inode, sizeof(ext2_inode), 1, f); // è¯»å–æ ¹ç›®å½•çš„ç´¢å¼•èŠ‚ç‚¹
     fclose(f);
 
-    initialize(cu); // ³õÊ¼»¯µ±Ç°Ä¿Â¼
-    return 0; // ·µ»Ø 0£¬±íÊ¾³õÊ¼»¯³É¹¦
+    initialize(cu); // åˆå§‹åŒ–å½“å‰ç›®å½•
+    return 0; // è¿”å› 0ï¼Œè¡¨ç¤ºåˆå§‹åŒ–æˆåŠŸ
 }
 
-/**********µÚ¶ş²¿·Ö**********/
-/**********ÎÄ¼şÏµÍ³¼¶º¯Êı¼°Æä×Óº¯ÊıÉè¼Æ**********/
+/**********ç¬¬äºŒéƒ¨åˆ†**********/
+/**********æ–‡ä»¶ç³»ç»Ÿçº§å‡½æ•°åŠå…¶å­å‡½æ•°è®¾è®¡**********/
 
-/*²éÕÒ¿ÕÏĞË÷Òı½Úµã*/
+/*æŸ¥æ‰¾ç©ºé—²ç´¢å¼•èŠ‚ç‚¹*/
 int FindInode()
 {
     FILE *fp = NULL;
-    unsigned int zero[blocksiz / 4]; // ÓÃÓÚ±£´æinodeÎ»Í¼
+    unsigned int zero[blocksiz / 4]; // ç”¨äºä¿å­˜inodeä½å›¾
     int i;
     while (fp == NULL)
-        fp = fopen(PATH, "r+"); // ´ò¿ªÎÄ¼şÏµÍ³
-    fseek(fp, 2 * blocksiz, SEEK_SET); // ¶¨Î»µ½inodeÎ»Í¼
-    fread(zero, blocksiz, 1, fp); // ¶ÁÈ¡inodeÎ»Í¼
+        fp = fopen(PATH, "r+"); // æ‰“å¼€æ–‡ä»¶ç³»ç»Ÿ
+    fseek(fp, 2 * blocksiz, SEEK_SET); // å®šä½åˆ°inodeä½å›¾
+    fread(zero, blocksiz, 1, fp); // è¯»å–inodeä½å›¾
 
-    for (i = last_allco_inode; i < (last_allco_inode + blocksiz / 4); i++) // ±éÀúinodeÎ»Í¼
+    for (i = last_allco_inode; i < (last_allco_inode + blocksiz / 4); i++) // éå†inodeä½å›¾
     {
-        if (zero[i % (blocksiz / 4)] != 0xffffffff) // ¼ì²éÊÇ·ñÓĞ¿ÕÏĞµÄinode
+        if (zero[i % (blocksiz / 4)] != 0xffffffff) // æ£€æŸ¥æ˜¯å¦æœ‰ç©ºé—²çš„inode
         {
             unsigned int j = 0x80000000, k = zero[i % (blocksiz / 4)], l = i;
-            for (i = 0; i < 32; i++) // ±éÀú32Î»£¬ÕÒµ½¿ÕÏĞµÄÎ»
+            for (i = 0; i < 32; i++) // éå†32ä½ï¼Œæ‰¾åˆ°ç©ºé—²çš„ä½
             {
-                if (!(k & j)) // ÅĞ¶Ïµ±Ç°Î»ÊÇ·ñ¿ÕÏĞ
+                if (!(k & j)) // åˆ¤æ–­å½“å‰ä½æ˜¯å¦ç©ºé—²
                 {
-                    zero[l % (blocksiz / 4)] |= j; // ½«¿ÕÏĞÎ»ÖÃÎªÒÑÕ¼ÓÃ
-                    group_desc.bg_free_inodes_count -= 1; // ¸üĞÂ×éÃèÊö·ûÖĞµÄ¿ÕÏĞinode¼ÆÊı
-                    fseek(fp, 0, 0); // ¶¨Î»µ½×éÃèÊö·û¿é
-                    fwrite(&group_desc, sizeof(ext2_group_desc), 1, fp); // Ğ´»Ø×éÃèÊö·û
+                    zero[l % (blocksiz / 4)] |= j; // å°†ç©ºé—²ä½ç½®ä¸ºå·²å ç”¨
+                    group_desc.bg_free_inodes_count -= 1; // æ›´æ–°ç»„æè¿°ç¬¦ä¸­çš„ç©ºé—²inodeè®¡æ•°
+                    fseek(fp, 0, 0); // å®šä½åˆ°ç»„æè¿°ç¬¦å—
+                    fwrite(&group_desc, sizeof(ext2_group_desc), 1, fp); // å†™å›ç»„æè¿°ç¬¦
 
-                    fseek(fp, 2 * blocksiz, SEEK_SET); // ¶¨Î»µ½inodeÎ»Í¼
-                    fwrite(zero, blocksiz, 1, fp); // ¸üĞÂinodeÎ»Í¼
+                    fseek(fp, 2 * blocksiz, SEEK_SET); // å®šä½åˆ°inodeä½å›¾
+                    fwrite(zero, blocksiz, 1, fp); // æ›´æ–°inodeä½å›¾
 
-                    last_allco_inode = l % (blocksiz / 4); // ¼ÇÂ¼×îºó·ÖÅäµÄinode
+                    last_allco_inode = l % (blocksiz / 4); // è®°å½•æœ€ååˆ†é…çš„inode
                     fclose(fp);
-                    return l % (blocksiz / 4) * 32 + i; // ·µ»Ø¿ÕÏĞinode±àºÅ
+                    return l % (blocksiz / 4) * 32 + i; // è¿”å›ç©ºé—²inodeç¼–å·
                 }
                 else
-                    j /= 2; // ¼ì²éÏÂÒ»Î»
+                    j /= 2; // æ£€æŸ¥ä¸‹ä¸€ä½
             }
         }
     }
     fclose(fp);
-    return -1; // Ã»ÓĞ¿ÕÏĞinode
+    return -1; // æ²¡æœ‰ç©ºé—²inode
 }
 
-/*²éÕÒ¿ÕÏĞ¿é*/
+/*æŸ¥æ‰¾ç©ºé—²å—*/
 int FindBlock()
 {
     FILE *fp = NULL;
-    unsigned int zero[blocksiz / 4]; // ÓÃÓÚ±£´æ¿éÎ»Í¼
+    unsigned int zero[blocksiz / 4]; // ç”¨äºä¿å­˜å—ä½å›¾
     int i;
     while (fp == NULL)
-        fp = fopen(PATH, "r+"); // ´ò¿ªÎÄ¼şÏµÍ³
-    fseek(fp, 1 * blocksiz, SEEK_SET); // ¶¨Î»µ½¿éÎ»Í¼
-    fread(zero, blocksiz, 1, fp); // ¶ÁÈ¡¿éÎ»Í¼
+        fp = fopen(PATH, "r+"); // æ‰“å¼€æ–‡ä»¶ç³»ç»Ÿ
+    fseek(fp, 1 * blocksiz, SEEK_SET); // å®šä½åˆ°å—ä½å›¾
+    fread(zero, blocksiz, 1, fp); // è¯»å–å—ä½å›¾
 
-    for (i = last_allco_block; i < (last_allco_block + blocksiz / 4); i++) // ±éÀú¿éÎ»Í¼
+    for (i = last_allco_block; i < (last_allco_block + blocksiz / 4); i++) // éå†å—ä½å›¾
     {
-        if (zero[i % (blocksiz / 4)] != 0xffffffff) // ¼ì²éÊÇ·ñÓĞ¿ÕÏĞ¿é
+        if (zero[i % (blocksiz / 4)] != 0xffffffff) // æ£€æŸ¥æ˜¯å¦æœ‰ç©ºé—²å—
         {
             unsigned int j = 0x80000000, k = zero[i % (blocksiz / 4)], l = i;
-            for (i = 0; i < 32; i++) // ±éÀú32Î»£¬ÕÒµ½¿ÕÏĞµÄÎ»
+            for (i = 0; i < 32; i++) // éå†32ä½ï¼Œæ‰¾åˆ°ç©ºé—²çš„ä½
             {
-                if (!(k & j)) // ÅĞ¶Ïµ±Ç°Î»ÊÇ·ñ¿ÕÏĞ
+                if (!(k & j)) // åˆ¤æ–­å½“å‰ä½æ˜¯å¦ç©ºé—²
                 {
-                    zero[l % (blocksiz / 4)] |= j; // ½«¿ÕÏĞÎ»ÖÃÎªÒÑÕ¼ÓÃ
-                    group_desc.bg_free_blocks_count -= 1; // ¸üĞÂ×éÃèÊö·ûÖĞµÄ¿ÕÏĞ¿é¼ÆÊı
-                    fseek(fp, 0, 0); // ¶¨Î»µ½×éÃèÊö·û¿é
-                    fwrite(&group_desc, sizeof(ext2_group_desc), 1, fp); // Ğ´»Ø×éÃèÊö·û
+                    zero[l % (blocksiz / 4)] |= j; // å°†ç©ºé—²ä½ç½®ä¸ºå·²å ç”¨
+                    group_desc.bg_free_blocks_count -= 1; // æ›´æ–°ç»„æè¿°ç¬¦ä¸­çš„ç©ºé—²å—è®¡æ•°
+                    fseek(fp, 0, 0); // å®šä½åˆ°ç»„æè¿°ç¬¦å—
+                    fwrite(&group_desc, sizeof(ext2_group_desc), 1, fp); // å†™å›ç»„æè¿°ç¬¦
 
-                    fseek(fp, 1 * blocksiz, SEEK_SET); // ¶¨Î»µ½¿éÎ»Í¼
-                    fwrite(zero, blocksiz, 1, fp); // ¸üĞÂ¿éÎ»Í¼
+                    fseek(fp, 1 * blocksiz, SEEK_SET); // å®šä½åˆ°å—ä½å›¾
+                    fwrite(zero, blocksiz, 1, fp); // æ›´æ–°å—ä½å›¾
 
-                    last_allco_block = l % (blocksiz / 4); // ¼ÇÂ¼×îºó·ÖÅäµÄ¿é
+                    last_allco_block = l % (blocksiz / 4); // è®°å½•æœ€ååˆ†é…çš„å—
                     fclose(fp);
-                    return l % (blocksiz / 4) * 32 + i; // ·µ»Ø¿ÕÏĞ¿é±àºÅ
+                    return l % (blocksiz / 4) * 32 + i; // è¿”å›ç©ºé—²å—ç¼–å·
                 }
                 else
-                    j /= 2; // ¼ì²éÏÂÒ»Î»
+                    j /= 2; // æ£€æŸ¥ä¸‹ä¸€ä½
             }
         }
     }
     fclose(fp);
-    return -1; // Ã»ÓĞ¿ÕÏĞ¿é
+    return -1; // æ²¡æœ‰ç©ºé—²å—
 }
 
-// É¾³ıÖ¸¶¨µÄ inode ½Úµã£¬²¢¸üĞÂ inode Î»Í¼
-void DelInode(int len) // len ÊÇ inode ºÅ
+// åˆ é™¤æŒ‡å®šçš„ inode èŠ‚ç‚¹ï¼Œå¹¶æ›´æ–° inode ä½å›¾
+void DelInode(int len) // len æ˜¯ inode å·
 {
     unsigned int zero[blocksiz / 4], i;
     int j;
-    f = fopen(PATH, "r+"); // ´ò¿ªÎÄ¼şÏµÍ³Â·¾¶
-    fseek(f, 2 * blocksiz, SEEK_SET); // ¶¨Î»µ½ inode Î»Í¼µÄÆğÊ¼Î»ÖÃ
-    fread(zero, blocksiz, 1, f); // ¶ÁÈ¡ inode Î»Í¼µ½ zero Êı×é
-    i = 0x80000000; // ÓÃÓÚ°´Î»²Ù×÷µÄ³õÊ¼Öµ
+    f = fopen(PATH, "r+"); // æ‰“å¼€æ–‡ä»¶ç³»ç»Ÿè·¯å¾„
+    fseek(f, 2 * blocksiz, SEEK_SET); // å®šä½åˆ° inode ä½å›¾çš„èµ·å§‹ä½ç½®
+    fread(zero, blocksiz, 1, f); // è¯»å– inode ä½å›¾åˆ° zero æ•°ç»„
+    i = 0x80000000; // ç”¨äºæŒ‰ä½æ“ä½œçš„åˆå§‹å€¼
     for (j = 0; j < len % 32; j++) 
-        i = i / 2; // ½« i ÓÒÒÆ£¬¶¨Î»µ½¶ÔÓ¦µÄÎ»
-    zero[len / 32] = zero[len / 32] ^ i; // Í¨¹ı°´Î»Òì»òÇå³ıÖ¸¶¨ inode
-    fseek(f, 2 * blocksiz, SEEK_SET); // ¶¨Î»»Ø inode Î»Í¼µÄÆğÊ¼Î»ÖÃ
-    fwrite(zero, blocksiz, 1, f); // Ğ´»Ø¸üĞÂºóµÄ inode Î»Í¼
-    fclose(f); // ¹Ø±ÕÎÄ¼ş
+        i = i / 2; // å°† i å³ç§»ï¼Œå®šä½åˆ°å¯¹åº”çš„ä½
+    zero[len / 32] = zero[len / 32] ^ i; // é€šè¿‡æŒ‰ä½å¼‚æˆ–æ¸…é™¤æŒ‡å®š inode
+    fseek(f, 2 * blocksiz, SEEK_SET); // å®šä½å› inode ä½å›¾çš„èµ·å§‹ä½ç½®
+    fwrite(zero, blocksiz, 1, f); // å†™å›æ›´æ–°åçš„ inode ä½å›¾
+    fclose(f); // å…³é—­æ–‡ä»¶
 }
 
-// É¾³ıÖ¸¶¨µÄÊı¾İ¿é£¬²¢¸üĞÂ¿éÎ»Í¼
+// åˆ é™¤æŒ‡å®šçš„æ•°æ®å—ï¼Œå¹¶æ›´æ–°å—ä½å›¾
 void DelBlock(int len)
 {
     unsigned int zero[blocksiz / 4], i;
     int j;
-    f = fopen(PATH, "r+"); // ´ò¿ªÎÄ¼şÏµÍ³Â·¾¶
-    fseek(f, 1 * blocksiz, SEEK_SET); // ¶¨Î»µ½¿éÎ»Í¼µÄÆğÊ¼Î»ÖÃ
-    fread(zero, blocksiz, 1, f); // ¶ÁÈ¡¿éÎ»Í¼µ½ zero Êı×é
-    i = 0x80000000; // ÓÃÓÚ°´Î»²Ù×÷µÄ³õÊ¼Öµ
+    f = fopen(PATH, "r+"); // æ‰“å¼€æ–‡ä»¶ç³»ç»Ÿè·¯å¾„
+    fseek(f, 1 * blocksiz, SEEK_SET); // å®šä½åˆ°å—ä½å›¾çš„èµ·å§‹ä½ç½®
+    fread(zero, blocksiz, 1, f); // è¯»å–å—ä½å›¾åˆ° zero æ•°ç»„
+    i = 0x80000000; // ç”¨äºæŒ‰ä½æ“ä½œçš„åˆå§‹å€¼
     for (j = 0; j < len % 32; j++) 
-        i = i / 2; // ½« i ÓÒÒÆ£¬¶¨Î»µ½¶ÔÓ¦µÄÎ»
-    zero[len / 32] = zero[len / 32] ^ i; // Í¨¹ı°´Î»Òì»òÇå³ıÖ¸¶¨¿é
-    fseek(f, 1 * blocksiz, SEEK_SET); // ¶¨Î»»Ø¿éÎ»Í¼µÄÆğÊ¼Î»ÖÃ
-    fwrite(zero, blocksiz, 1, f); // Ğ´»Ø¸üĞÂºóµÄ¿éÎ»Í¼
-    fclose(f); // ¹Ø±ÕÎÄ¼ş
+        i = i / 2; // å°† i å³ç§»ï¼Œå®šä½åˆ°å¯¹åº”çš„ä½
+    zero[len / 32] = zero[len / 32] ^ i; // é€šè¿‡æŒ‰ä½å¼‚æˆ–æ¸…é™¤æŒ‡å®šå—
+    fseek(f, 1 * blocksiz, SEEK_SET); // å®šä½å›å—ä½å›¾çš„èµ·å§‹ä½ç½®
+    fwrite(zero, blocksiz, 1, f); // å†™å›æ›´æ–°åçš„å—ä½å›¾
+    fclose(f); // å…³é—­æ–‡ä»¶
 }
 
-// Ôö¼ÓÒ»¸öÊı¾İ¿éµ½µ±Ç°ÎÄ¼şÖĞ£¬Ö§³ÖÖ±½ÓË÷Òı¡¢Ò»¼¶Ë÷ÒıºÍ¶ş¼¶Ë÷Òı
-void add_block(ext2_inode *current, int i, int j) // i ±íÊ¾Êı¾İ¿éĞòºÅ£¬j ÊÇĞÂ·ÖÅäµÄÊı¾İ¿éºÅ
+// å¢åŠ ä¸€ä¸ªæ•°æ®å—åˆ°å½“å‰æ–‡ä»¶ä¸­ï¼Œæ”¯æŒç›´æ¥ç´¢å¼•ã€ä¸€çº§ç´¢å¼•å’ŒäºŒçº§ç´¢å¼•
+void add_block(ext2_inode *current, int i, int j) // i è¡¨ç¤ºæ•°æ®å—åºå·ï¼Œj æ˜¯æ–°åˆ†é…çš„æ•°æ®å—å·
 {
     FILE *fp = NULL;
     while (fp == NULL)
-        fp = fopen(PATH, "r+"); // ´ò¿ªÎÄ¼şÏµÍ³Â·¾¶
+        fp = fopen(PATH, "r+"); // æ‰“å¼€æ–‡ä»¶ç³»ç»Ÿè·¯å¾„
 
-    if (i < 6) // Ê¹ÓÃÖ±½ÓË÷Òı
+    if (i < 6) // ä½¿ç”¨ç›´æ¥ç´¢å¼•
     {
-        current->i_block[i] = j; // ½«ĞÂÊı¾İ¿éºÅÖ±½ÓĞ´Èë i_block Êı×é
+        current->i_block[i] = j; // å°†æ–°æ•°æ®å—å·ç›´æ¥å†™å…¥ i_block æ•°ç»„
     }
     else
     {
-        i = i - 6; // Ë÷ÒıºÅ¼õÈ¥Ö±½ÓË÷ÒıµÄÊıÁ¿
-        if (i == 0) // ÎªÒ»¼¶Ë÷Òı·ÖÅäĞÂÊı¾İ¿é
+        i = i - 6; // ç´¢å¼•å·å‡å»ç›´æ¥ç´¢å¼•çš„æ•°é‡
+        if (i == 0) // ä¸ºä¸€çº§ç´¢å¼•åˆ†é…æ–°æ•°æ®å—
         {
-            current->i_block[6] = FindBlock(); // ·ÖÅäÒ»¸öĞÂµÄÊı¾İ¿é´æ´¢Ò»¼¶Ë÷Òı
+            current->i_block[6] = FindBlock(); // åˆ†é…ä¸€ä¸ªæ–°çš„æ•°æ®å—å­˜å‚¨ä¸€çº§ç´¢å¼•
             fseek(fp, data_begin_block * blocksiz + current->i_block[6] * blocksiz, SEEK_SET);
-            fwrite(&j, sizeof(int), 1, fp); // Ğ´ÈëµÚÒ»¸öÊı¾İ¿éºÅ
+            fwrite(&j, sizeof(int), 1, fp); // å†™å…¥ç¬¬ä¸€ä¸ªæ•°æ®å—å·
         }
-        else if (i < 128) // Ò»¼¶Ë÷ÒıÖĞ·ÖÅäÊı¾İ¿é
+        else if (i < 128) // ä¸€çº§ç´¢å¼•ä¸­åˆ†é…æ•°æ®å—
         {
             fseek(fp, data_begin_block * blocksiz + current->i_block[6] * blocksiz + i * 4, SEEK_SET);
-            fwrite(&j, sizeof(int), 1, fp); // Ğ´Èë¶ÔÓ¦Êı¾İ¿éºÅ
+            fwrite(&j, sizeof(int), 1, fp); // å†™å…¥å¯¹åº”æ•°æ®å—å·
         }
-        else // ¶ş¼¶Ë÷Òı
+        else // äºŒçº§ç´¢å¼•
         {
-            i = i - 128; // Ë÷ÒıºÅ¼õÈ¥Ò»¼¶Ë÷ÒıµÄÊıÁ¿
-            if (i == 0) // ·ÖÅä¶ş¼¶Ë÷Òı¿é
+            i = i - 128; // ç´¢å¼•å·å‡å»ä¸€çº§ç´¢å¼•çš„æ•°é‡
+            if (i == 0) // åˆ†é…äºŒçº§ç´¢å¼•å—
             {
-                current->i_block[7] = FindBlock(); // ·ÖÅäÒ»¸öĞÂµÄ¶ş¼¶Ë÷Òı¿é
+                current->i_block[7] = FindBlock(); // åˆ†é…ä¸€ä¸ªæ–°çš„äºŒçº§ç´¢å¼•å—
                 fseek(fp, data_begin_block * blocksiz + current->i_block[7] * blocksiz, SEEK_SET);
-                i = FindBlock(); // Îª¶ş¼¶Ë÷Òı¿é·ÖÅäÒ»¸öĞÂµÄÊı¾İ¿é
+                i = FindBlock(); // ä¸ºäºŒçº§ç´¢å¼•å—åˆ†é…ä¸€ä¸ªæ–°çš„æ•°æ®å—
                 fwrite(&i, sizeof(int), 1, fp); 
                 fseek(fp, data_begin_block * blocksiz + i * blocksiz, SEEK_SET);
-                fwrite(&j, sizeof(int), 1, fp); // Ğ´ÈëÊı¾İ¿éºÅ
+                fwrite(&j, sizeof(int), 1, fp); // å†™å…¥æ•°æ®å—å·
             }
-            if (i % 128 == 0) // µ±Ç°Ë÷ÒıĞèÒª·ÖÅäĞÂµÄ¿é
+            if (i % 128 == 0) // å½“å‰ç´¢å¼•éœ€è¦åˆ†é…æ–°çš„å—
             {
                 fseek(fp, data_begin_block * blocksiz + current->i_block[7] * blocksiz + i / 128 * 4, SEEK_SET);
-                i = FindBlock(); // ·ÖÅäĞÂµÄ¿é
+                i = FindBlock(); // åˆ†é…æ–°çš„å—
                 fwrite(&i, sizeof(int), 1, fp); 
                 fseek(fp, data_begin_block * blocksiz + i * blocksiz, SEEK_SET);
-                fwrite(&j, sizeof(int), 1, fp); // Ğ´ÈëÊı¾İ¿éºÅ
+                fwrite(&j, sizeof(int), 1, fp); // å†™å…¥æ•°æ®å—å·
             }
-            else // ¶ş¼¶Ë÷ÒıÖĞÒÑ´æÔÚ¿é
+            else // äºŒçº§ç´¢å¼•ä¸­å·²å­˜åœ¨å—
             {
                 fseek(fp, data_begin_block * blocksiz + current->i_block[7] * blocksiz + i / 128 * 4, SEEK_SET);
-                fread(&i, sizeof(int), 1, fp); // ¶ÁÈ¡¶ş¼¶Ë÷Òı¿éºÅ
+                fread(&i, sizeof(int), 1, fp); // è¯»å–äºŒçº§ç´¢å¼•å—å·
                 fseek(fp, data_begin_block * blocksiz + i * blocksiz + i % 128 * 4, SEEK_SET);
-                fwrite(&j, sizeof(int), 1, fp); // Ğ´ÈëÊı¾İ¿éºÅ
+                fwrite(&j, sizeof(int), 1, fp); // å†™å…¥æ•°æ®å—å·
             }
         }
     }
 }
 
-// ·µ»ØÄ¿Â¼µÄ´æ´¢Î»ÖÃÆ«ÒÆÁ¿£¬Ã¿¸öÄ¿Â¼ÏîÕ¼ 32 ×Ö½Ú
-int dir_entry_position(int dir_entry_begin, int i_block[8]) // dir_entry_begin ±íÊ¾Ä¿Â¼ÏîµÄÏà¶ÔÆğÊ¼×Ö½Ú
+// è¿”å›ç›®å½•çš„å­˜å‚¨ä½ç½®åç§»é‡ï¼Œæ¯ä¸ªç›®å½•é¡¹å  32 å­—èŠ‚
+int dir_entry_position(int dir_entry_begin, int i_block[8]) // dir_entry_begin è¡¨ç¤ºç›®å½•é¡¹çš„ç›¸å¯¹èµ·å§‹å­—èŠ‚
 {
-    int dir_blocks = dir_entry_begin / 512;   // Ä¿Â¼Ïî¿çÔ½µÄ¿éÊı
-    int block_offset = dir_entry_begin % 512; // µ±Ç°¿éÄÚµÄ×Ö½ÚÆ«ÒÆÁ¿
-    int a; // ÁÙÊ±±äÁ¿ÓÃÓÚ´æ´¢Ë÷ÒıÖµ
+    int dir_blocks = dir_entry_begin / 512;   // ç›®å½•é¡¹è·¨è¶Šçš„å—æ•°
+    int block_offset = dir_entry_begin % 512; // å½“å‰å—å†…çš„å­—èŠ‚åç§»é‡
+    int a; // ä¸´æ—¶å˜é‡ç”¨äºå­˜å‚¨ç´¢å¼•å€¼
     FILE *fp = NULL;
 
-    if (dir_blocks <= 5) // Èç¹ûÄ¿Â¼ÏîÔÚÖ±½ÓË÷Òı¿éÖĞ
+    if (dir_blocks <= 5) // å¦‚æœç›®å½•é¡¹åœ¨ç›´æ¥ç´¢å¼•å—ä¸­
     {
         return data_begin_block * blocksiz + i_block[dir_blocks] * blocksiz + block_offset;
     }
-    else // Èç¹ûÄ¿Â¼ÏîÔÚ¼ä½ÓË÷Òı¿éÖĞ
+    else // å¦‚æœç›®å½•é¡¹åœ¨é—´æ¥ç´¢å¼•å—ä¸­
     {
-        while (fp == NULL) // È·±£ÎÄ¼ş³É¹¦´ò¿ª
+        while (fp == NULL) // ç¡®ä¿æ–‡ä»¶æˆåŠŸæ‰“å¼€
             fp = fopen(PATH, "r+");
 
-        dir_blocks -= 6; // ¼õÈ¥Ö±½ÓË÷Òı¿éÊıÁ¿
+        dir_blocks -= 6; // å‡å»ç›´æ¥ç´¢å¼•å—æ•°é‡
 
-        if (dir_blocks < 128) // Ò»¼¶¼ä½ÓË÷Òı´¦Àí£¨128 Îªµ¥¿é¿ÉÈİÄÉµÄË÷ÒıÊı£©
+        if (dir_blocks < 128) // ä¸€çº§é—´æ¥ç´¢å¼•å¤„ç†ï¼ˆ128 ä¸ºå•å—å¯å®¹çº³çš„ç´¢å¼•æ•°ï¼‰
         {
             fseek(fp, data_begin_block * blocksiz + i_block[6] * blocksiz + dir_blocks * 4, SEEK_SET);
             fread(&a, sizeof(int), 1, fp);
             return data_begin_block * blocksiz + a * blocksiz + block_offset;
         }
-        else // ¶ş¼¶¼ä½ÓË÷Òı´¦Àí
+        else // äºŒçº§é—´æ¥ç´¢å¼•å¤„ç†
         {
-            dir_blocks -= 128; // ¼õÈ¥Ò»¼¶¼ä½ÓË÷Òı¿éÊıÁ¿
+            dir_blocks -= 128; // å‡å»ä¸€çº§é—´æ¥ç´¢å¼•å—æ•°é‡
 
-            // ¶¨Î»¶ş¼¶¼ä½ÓË÷Òı¿é²¢¶ÁÈ¡ÆäÖµ
+            // å®šä½äºŒçº§é—´æ¥ç´¢å¼•å—å¹¶è¯»å–å…¶å€¼
             fseek(fp, data_begin_block * blocksiz + i_block[7] * blocksiz + (dir_blocks / 128) * 4, SEEK_SET);
             fread(&a, sizeof(int), 1, fp);
 
-            // ¶¨Î»¶ÔÓ¦µÄÒ»¼¶¼ä½ÓË÷Òı¿é²¢¶ÁÈ¡×îÖÕµØÖ·
+            // å®šä½å¯¹åº”çš„ä¸€çº§é—´æ¥ç´¢å¼•å—å¹¶è¯»å–æœ€ç»ˆåœ°å€
             fseek(fp, data_begin_block * blocksiz + a * blocksiz + (dir_blocks % 128) * 4, SEEK_SET);
             fread(&a, sizeof(int), 1, fp);
 
             return data_begin_block * blocksiz + a * blocksiz + block_offset;
         }
 
-        fclose(fp); // ¹Ø±ÕÎÄ¼ş
+        fclose(fp); // å…³é—­æ–‡ä»¶
     }
 }
 
-// Îªµ±Ç°Ä¿Â¼Ñ°ÕÒÒ»¸ö¿ÕÄ¿Â¼ÌõÄ¿Î»ÖÃ²¢·µ»Ø¾ø¶ÔµØÖ·
+// ä¸ºå½“å‰ç›®å½•å¯»æ‰¾ä¸€ä¸ªç©ºç›®å½•æ¡ç›®ä½ç½®å¹¶è¿”å›ç»å¯¹åœ°å€
 int FindEntry(ext2_inode *current)
 {
     FILE *fout = NULL;
-    int location;       // ÌõÄ¿µÄ¾ø¶ÔÎ»ÖÃ
-    int block_location; // ¿éºÅ
-    int temp;           // Ã¿¸öblock¿ÉÒÔ´æ·ÅµÄINTÊıÁ¿
-    int remain_block;   // Ê£Óà¿éÊı
-    location = data_begin_block * blocksiz; // ´ÓÊı¾İ¿éÆğÊ¼Î»ÖÃ¿ªÊ¼¼ÆËã
-    temp = blocksiz / sizeof(int); // ¼ÆËãÃ¿¸ö¿é¿ÉÒÔ´æ·Å¶àÉÙ¸öINT
-    fout = fopen(PATH, "r+"); // ÒÔ¶ÁĞ´Ä£Ê½´ò¿ªÎÄ¼ş
-    if (current->i_size % blocksiz == 0) // Èç¹ûµ±Ç°Ä¿Â¼µÄ´óĞ¡ÊÇ¿éµÄÕûÊı±¶£¬ËµÃ÷µ±Ç°¿éÒÑÂú£¬ĞèÒªÔö¼ÓÒ»¸öĞÂ¿é
+    int location;       // æ¡ç›®çš„ç»å¯¹ä½ç½®
+    int block_location; // å—å·
+    int temp;           // æ¯ä¸ªblockå¯ä»¥å­˜æ”¾çš„INTæ•°é‡
+    int remain_block;   // å‰©ä½™å—æ•°
+    location = data_begin_block * blocksiz; // ä»æ•°æ®å—èµ·å§‹ä½ç½®å¼€å§‹è®¡ç®—
+    temp = blocksiz / sizeof(int); // è®¡ç®—æ¯ä¸ªå—å¯ä»¥å­˜æ”¾å¤šå°‘ä¸ªINT
+    fout = fopen(PATH, "r+"); // ä»¥è¯»å†™æ¨¡å¼æ‰“å¼€æ–‡ä»¶
+    if (current->i_size % blocksiz == 0) // å¦‚æœå½“å‰ç›®å½•çš„å¤§å°æ˜¯å—çš„æ•´æ•°å€ï¼Œè¯´æ˜å½“å‰å—å·²æ»¡ï¼Œéœ€è¦å¢åŠ ä¸€ä¸ªæ–°å—
     {
-        add_block(current, current->i_blocks, FindBlock()); // Ôö¼ÓÒ»¸öĞÂµÄÊı¾İ¿é
-        current->i_blocks++; // ¸üĞÂ¿é¼ÆÊı
+        add_block(current, current->i_blocks, FindBlock()); // å¢åŠ ä¸€ä¸ªæ–°çš„æ•°æ®å—
+        current->i_blocks++; // æ›´æ–°å—è®¡æ•°
     }
-    if (current->i_blocks < 6) // Ç°6¸ö¿éÎªÖ±½ÓË÷Òı¿é
+    if (current->i_blocks < 6) // å‰6ä¸ªå—ä¸ºç›´æ¥ç´¢å¼•å—
     {
-        location += current->i_block[current->i_blocks - 1] * blocksiz; // ¼ÆËãµ±Ç°Ä¿Â¼ÌõÄ¿µÄÎ»ÖÃ
-        location += current->i_size % blocksiz; // ÔÚµ±Ç°¿éÄÚÕÒµ½Î»ÖÃ
+        location += current->i_block[current->i_blocks - 1] * blocksiz; // è®¡ç®—å½“å‰ç›®å½•æ¡ç›®çš„ä½ç½®
+        location += current->i_size % blocksiz; // åœ¨å½“å‰å—å†…æ‰¾åˆ°ä½ç½®
     }
-    else if (current->i_blocks < temp + 5) // Ò»¼¶Ë÷Òı
+    else if (current->i_blocks < temp + 5) // ä¸€çº§ç´¢å¼•
     {
-        block_location = current->i_block[6]; // »ñÈ¡Ò»¼¶Ë÷ÒıµÄ¿éºÅ
+        block_location = current->i_block[6]; // è·å–ä¸€çº§ç´¢å¼•çš„å—å·
         fseek(fout, (data_begin_block + block_location) * blocksiz + (current->i_blocks - 6) * sizeof(int), SEEK_SET); 
-        fread(&block_location, sizeof(int), 1, fout); // ¶ÁÈ¡¿éºÅ
-        location += block_location * blocksiz; // ¸üĞÂÎ»ÖÃ
-        location += current->i_size % blocksiz; // ÔÚ¸Ã¿éÄÚÕÒµ½Î»ÖÃ
+        fread(&block_location, sizeof(int), 1, fout); // è¯»å–å—å·
+        location += block_location * blocksiz; // æ›´æ–°ä½ç½®
+        location += current->i_size % blocksiz; // åœ¨è¯¥å—å†…æ‰¾åˆ°ä½ç½®
     }
-    else // ¶ş¼¶Ë÷Òı
+    else // äºŒçº§ç´¢å¼•
     {
-        block_location = current->i_block[7]; // »ñÈ¡¶ş¼¶Ë÷ÒıµÄ¿éºÅ
-        remain_block = current->i_blocks - 6 - temp; // ¼ÆËãÊ£Óà¿éÊı
+        block_location = current->i_block[7]; // è·å–äºŒçº§ç´¢å¼•çš„å—å·
+        remain_block = current->i_blocks - 6 - temp; // è®¡ç®—å‰©ä½™å—æ•°
         fseek(fout, (data_begin_block + block_location) * blocksiz + (int)((remain_block - 1) / temp + 1) * sizeof(int), SEEK_SET); 
-        fread(&block_location, sizeof(int), 1, fout); // ¶ÁÈ¡¶ş¼¶Ë÷Òı¿éºÅ
-        remain_block = remain_block % temp; // ¼ÆËãÊ£Óà¿éÊı
+        fread(&block_location, sizeof(int), 1, fout); // è¯»å–äºŒçº§ç´¢å¼•å—å·
+        remain_block = remain_block % temp; // è®¡ç®—å‰©ä½™å—æ•°
         fseek(fout, (data_begin_block + block_location) * blocksiz + remain_block * sizeof(int), SEEK_SET); 
-        fread(&block_location, sizeof(int), 1, fout); // ¶ÁÈ¡¿éºÅ
-        location += block_location * blocksiz; // ¸üĞÂÎ»ÖÃ
-        location += current->i_size % blocksiz + dirsiz; // ÔÚ¸Ã¿éÄÚÕÒµ½Î»ÖÃ²¢¼ÓÉÏÄ¿Â¼ÌõÄ¿´óĞ¡
+        fread(&block_location, sizeof(int), 1, fout); // è¯»å–å—å·
+        location += block_location * blocksiz; // æ›´æ–°ä½ç½®
+        location += current->i_size % blocksiz + dirsiz; // åœ¨è¯¥å—å†…æ‰¾åˆ°ä½ç½®å¹¶åŠ ä¸Šç›®å½•æ¡ç›®å¤§å°
     }
-    current->i_size += dirsiz; // ¸üĞÂµ±Ç°Ä¿Â¼µÄ´óĞ¡
-    fclose(fout); // ¹Ø±ÕÎÄ¼ş
-    return location; // ·µ»ØÕÒµ½µÄ¿ÕÄ¿Â¼ÌõÄ¿µÄÎ»ÖÃ
+    current->i_size += dirsiz; // æ›´æ–°å½“å‰ç›®å½•çš„å¤§å°
+    fclose(fout); // å…³é—­æ–‡ä»¶
+    return location; // è¿”å›æ‰¾åˆ°çš„ç©ºç›®å½•æ¡ç›®çš„ä½ç½®
 }
 
-/*µÇÂ¼º¯Êı£¬ÓÃÓÚÑéÖ¤ÊäÈëµÄÃÜÂëÓë´æ´¢µÄÃÜÂëÊÇ·ñÆ¥Åä£¬Èç¹ûÃÜÂëÆ¥Åä£¬Ôò·µ»Ø 0£»Èç¹ûÃÜÂë²»Æ¥Åä£¬Ôò·µ»Ø·ÇÁãÖµ*/
+/*ç™»å½•å‡½æ•°ï¼Œç”¨äºéªŒè¯è¾“å…¥çš„å¯†ç ä¸å­˜å‚¨çš„å¯†ç æ˜¯å¦åŒ¹é…ï¼Œå¦‚æœå¯†ç åŒ¹é…ï¼Œåˆ™è¿”å› 0ï¼›å¦‚æœå¯†ç ä¸åŒ¹é…ï¼Œåˆ™è¿”å›éé›¶å€¼*/
 int login()
 {
-    char psw[16]; // ÓÃÓÚ´æ´¢ÊäÈëµÄÃÜÂë
-    printf("ÇëÊäÈëÃÜÂë£¨Ô­Ê¼ÃÜÂëÎª9331£©£º");
-    scanf("%s", psw); // ÊäÈëÃÜÂë
-    return strcmp(group_desc.password, psw); // ±È½ÏÊäÈëµÄÃÜÂëÓë´æ´¢µÄÃÜÂë
+    char psw[16]; // ç”¨äºå­˜å‚¨è¾“å…¥çš„å¯†ç 
+    printf("è¯·è¾“å…¥å¯†ç ï¼ˆåŸå§‹å¯†ç ä¸º9331ï¼‰ï¼š");
+    scanf("%s", psw); // è¾“å…¥å¯†ç 
+    return strcmp(group_desc.password, psw); // æ¯”è¾ƒè¾“å…¥çš„å¯†ç ä¸å­˜å‚¨çš„å¯†ç 
 }
 
-int Open(ext2_inode *current, char *name);//ÉùÃ÷Openº¯Êı
+int Open(ext2_inode *current, char *name);//å£°æ˜Openå‡½æ•°
 
-/*»ñÈ¡µ±Ç°Ä¿Â¼µÄÄ¿Â¼Ãû£¬²ÎÊı cs_name_name£ºÓÃÓÚ´æ´¢»ñÈ¡µ½µÄÄ¿Â¼Ãû£¬²ÎÊı node£ºµ±Ç°Ä¿Â¼µÄË÷Òı½Úµã*/
+/*è·å–å½“å‰ç›®å½•çš„ç›®å½•åï¼Œå‚æ•° cs_name_nameï¼šç”¨äºå­˜å‚¨è·å–åˆ°çš„ç›®å½•åï¼Œå‚æ•° nodeï¼šå½“å‰ç›®å½•çš„ç´¢å¼•èŠ‚ç‚¹*/
 void getstring(char *cs_name, ext2_inode node)
 {
-    ext2_inode current = node; // µ±Ç°Ä¿Â¼½Úµã
+    ext2_inode current = node; // å½“å‰ç›®å½•èŠ‚ç‚¹
     int i, j;
-    ext2_dir_entry dir; // Ä¿Â¼Ïî
-    f = fopen(PATH, "r+"); // ´ò¿ªÎÄ¼şÏµÍ³
+    ext2_dir_entry dir; // ç›®å½•é¡¹
+    f = fopen(PATH, "r+"); // æ‰“å¼€æ–‡ä»¶ç³»ç»Ÿ
 
-    // ´ò¿ª¸¸Ä¿Â¼
-    Open(&current, ".."); // currentÖ¸Ïò¸¸Ä¿Â¼£¨ÉÏ¼¶Ä¿Â¼£©
+    // æ‰“å¼€çˆ¶ç›®å½•
+    Open(&current, ".."); // currentæŒ‡å‘çˆ¶ç›®å½•ï¼ˆä¸Šçº§ç›®å½•ï¼‰
 
-    // ²éÕÒµ±Ç°Ä¿Â¼ÖĞµÄ"."£¨±íÊ¾µ±Ç°Ä¿Â¼£©Ïî£¬»ñÈ¡Æä¶ÔÓ¦µÄË÷Òı½Úµã
+    // æŸ¥æ‰¾å½“å‰ç›®å½•ä¸­çš„"."ï¼ˆè¡¨ç¤ºå½“å‰ç›®å½•ï¼‰é¡¹ï¼Œè·å–å…¶å¯¹åº”çš„ç´¢å¼•èŠ‚ç‚¹
     for (i = 0; i < node.i_size / 32; i++)
     {
-        fseek(f, dir_entry_position(i * 32, node.i_block), SEEK_SET); // ¶¨Î»µ½µ±Ç°Ä¿Â¼Ïî
-        fread(&dir, sizeof(ext2_dir_entry), 1, f); // ¶ÁÈ¡Ä¿Â¼Ïî
-        if (!strcmp(dir.name, ".")) // Èç¹ûÄ¿Â¼ÏîÎª"."£¬¼´µ±Ç°Ä¿Â¼
+        fseek(f, dir_entry_position(i * 32, node.i_block), SEEK_SET); // å®šä½åˆ°å½“å‰ç›®å½•é¡¹
+        fread(&dir, sizeof(ext2_dir_entry), 1, f); // è¯»å–ç›®å½•é¡¹
+        if (!strcmp(dir.name, ".")) // å¦‚æœç›®å½•é¡¹ä¸º"."ï¼Œå³å½“å‰ç›®å½•
         {
-            j = dir.inode; // ±£´æ¸ÃÄ¿Â¼Ïî¶ÔÓ¦µÄË÷Òı½Úµã
+            j = dir.inode; // ä¿å­˜è¯¥ç›®å½•é¡¹å¯¹åº”çš„ç´¢å¼•èŠ‚ç‚¹
             break;
         }
     }
 
-    // ²éÕÒ¸¸Ä¿Â¼ÖĞÓëµ±Ç°Ä¿Â¼Ïà¶ÔÓ¦µÄÄ¿Â¼Ïî£¬»ñÈ¡ÆäÃû³Æ
+    // æŸ¥æ‰¾çˆ¶ç›®å½•ä¸­ä¸å½“å‰ç›®å½•ç›¸å¯¹åº”çš„ç›®å½•é¡¹ï¼Œè·å–å…¶åç§°
     for (i = 0; i < current.i_size / 32; i++)
     {
-        fseek(f, dir_entry_position(i * 32, current.i_block), SEEK_SET); // ¶¨Î»µ½¸¸Ä¿Â¼Ïî
-        fread(&dir, sizeof(ext2_dir_entry), 1, f); // ¶ÁÈ¡Ä¿Â¼Ïî
-        if (dir.inode == j) // Èç¹û¸ÃÄ¿Â¼ÏîµÄË÷Òı½ÚµãÓëµ±Ç°Ä¿Â¼ÏàÍ¬
+        fseek(f, dir_entry_position(i * 32, current.i_block), SEEK_SET); // å®šä½åˆ°çˆ¶ç›®å½•é¡¹
+        fread(&dir, sizeof(ext2_dir_entry), 1, f); // è¯»å–ç›®å½•é¡¹
+        if (dir.inode == j) // å¦‚æœè¯¥ç›®å½•é¡¹çš„ç´¢å¼•èŠ‚ç‚¹ä¸å½“å‰ç›®å½•ç›¸åŒ
         {
-            strcpy(cs_name, dir.name); // ½«Ä¿Â¼Ãû¸´ÖÆµ½´«ÈëµÄ×Ö·û´® cs_name ÖĞ
-            return; // ·µ»Ø
+            strcpy(cs_name, dir.name); // å°†ç›®å½•åå¤åˆ¶åˆ°ä¼ å…¥çš„å­—ç¬¦ä¸² cs_name ä¸­
+            return; // è¿”å›
         }
     }
 }
 
-/**********µÚÈı²¿·Ö**********/
-/**********ÃüÁî²ãº¯ÊıµÄÉè¼Æ**********/
+/**********ç¬¬ä¸‰éƒ¨åˆ†**********/
+/**********å‘½ä»¤å±‚å‡½æ•°çš„è®¾è®¡**********/
 
-/*´ò¿ªÖ¸¶¨Ä¿Â¼²¢½«ÆäÉèÖÃÎªµ±Ç°Ä¿Â¼,current Ö¸ÏòĞÂ´ò¿ªµÄµ±Ç°Ä¿Â¼£¨ext2_inode£©*/
+/*æ‰“å¼€æŒ‡å®šç›®å½•å¹¶å°†å…¶è®¾ç½®ä¸ºå½“å‰ç›®å½•,current æŒ‡å‘æ–°æ‰“å¼€çš„å½“å‰ç›®å½•ï¼ˆext2_inodeï¼‰*/
 int Open(ext2_inode *current, char *name)
 {
     FILE *fp = NULL;
     int i;
 
-    while (fp == NULL) // È·±£ÎÄ¼ş³É¹¦´ò¿ª
+    while (fp == NULL) // ç¡®ä¿æ–‡ä»¶æˆåŠŸæ‰“å¼€
         fp = fopen(PATH, "r+");
 
-    for (i = 0; i < (current->i_size / 32); i++) // ±éÀúµ±Ç°Ä¿Â¼ÖĞµÄËùÓĞÄ¿Â¼Ïî
+    for (i = 0; i < (current->i_size / 32); i++) // éå†å½“å‰ç›®å½•ä¸­çš„æ‰€æœ‰ç›®å½•é¡¹
     {
-        // ¶¨Î»µ±Ç°Ä¿Â¼ÏîµÄ´æ´¢Î»ÖÃ
+        // å®šä½å½“å‰ç›®å½•é¡¹çš„å­˜å‚¨ä½ç½®
         fseek(fp, dir_entry_position(i * 32, current->i_block), SEEK_SET);
         fread(&dir, sizeof(ext2_dir_entry), 1, fp);
 
-        if (!strcmp(dir.name, name)) // Æ¥ÅäÄ¿±êÄ¿Â¼Ãû
+        if (!strcmp(dir.name, name)) // åŒ¹é…ç›®æ ‡ç›®å½•å
         {
-            if (dir.file_type == 2) // Èç¹ûÊÇÄ¿Â¼ÀàĞÍ
+            if (dir.file_type == 2) // å¦‚æœæ˜¯ç›®å½•ç±»å‹
             {
-                // ¶ÁÈ¡Ä¿±êÄ¿Â¼µÄË÷Òı½ÚµãĞÅÏ¢
+                // è¯»å–ç›®æ ‡ç›®å½•çš„ç´¢å¼•èŠ‚ç‚¹ä¿¡æ¯
                 fseek(fp, 3 * blocksiz + dir.inode * sizeof(ext2_inode), SEEK_SET);
                 fread(current, sizeof(ext2_inode), 1, fp);
-                fclose(fp); // ¹Ø±ÕÎÄ¼ş
-                return 0;   // ´ò¿ª³É¹¦
+                fclose(fp); // å…³é—­æ–‡ä»¶
+                return 0;   // æ‰“å¼€æˆåŠŸ
             }
         }
     }
 
-    fclose(fp); // ¹Ø±ÕÎÄ¼ş
-    return 1;   // ´ò¿ªÊ§°Ü
+    fclose(fp); // å…³é—­æ–‡ä»¶
+    return 1;   // æ‰“å¼€å¤±è´¥
 }
 
-/*¹Ø±Õµ±Ç°Ä¿Â¼,½ö¸üĞÂ×îºó·ÃÎÊÊ±¼ä£¬·µ»ØÉÏÒ»Ä¿Â¼×÷ÎªĞÂµÄµ±Ç°Ä¿Â¼*/
+/*å…³é—­å½“å‰ç›®å½•,ä»…æ›´æ–°æœ€åè®¿é—®æ—¶é—´ï¼Œè¿”å›ä¸Šä¸€ç›®å½•ä½œä¸ºæ–°çš„å½“å‰ç›®å½•*/
 int Close(ext2_inode *current)
 {
     time_t now;
-    ext2_dir_entry parent_entry; // ¸¸Ä¿Â¼ÏîĞÅÏ¢
+    ext2_dir_entry parent_entry; // çˆ¶ç›®å½•é¡¹ä¿¡æ¯
     FILE *fout;
 
-    fout = fopen(PATH, "r+"); // ´ò¿ªÎÄ¼ş½øĞĞ¶ÁĞ´
-    time(&now); // »ñÈ¡µ±Ç°Ê±¼ä
+    fout = fopen(PATH, "r+"); // æ‰“å¼€æ–‡ä»¶è¿›è¡Œè¯»å†™
+    time(&now); // è·å–å½“å‰æ—¶é—´
 
-    current->i_atime = now; // ¸üĞÂ×îºó·ÃÎÊÊ±¼ä
+    current->i_atime = now; // æ›´æ–°æœ€åè®¿é—®æ—¶é—´
 
-    // ¶¨Î»²¢¶ÁÈ¡µ±Ç°Ä¿Â¼¶ÔÓ¦µÄÄ¿Â¼Ïî
+    // å®šä½å¹¶è¯»å–å½“å‰ç›®å½•å¯¹åº”çš„ç›®å½•é¡¹
     fseek(fout, (data_begin_block + current->i_block[0]) * blocksiz, SEEK_SET);
     fread(&parent_entry, sizeof(ext2_dir_entry), 1, fout);
 
-    // ¸üĞÂË÷Òı½ÚµãĞÅÏ¢µ½ÎÄ¼şÏµÍ³
+    // æ›´æ–°ç´¢å¼•èŠ‚ç‚¹ä¿¡æ¯åˆ°æ–‡ä»¶ç³»ç»Ÿ
     fseek(fout, 3 * blocksiz + (parent_entry.inode) * sizeof(ext2_inode), SEEK_SET);
     fwrite(current, sizeof(ext2_inode), 1, fout);
 
-    fclose(fout); // ¹Ø±ÕÎÄ¼ş
+    fclose(fout); // å…³é—­æ–‡ä»¶
 
-    // ´ò¿ª¸¸Ä¿Â¼²¢ÉèÖÃÎªµ±Ç°Ä¿Â¼
+    // æ‰“å¼€çˆ¶ç›®å½•å¹¶è®¾ç½®ä¸ºå½“å‰ç›®å½•
     return Open(current, "..");
 }
 
-/*´Óµ±Ç°Ä¿Â¼ÖĞ¶ÁÈ¡ÎÄ¼şÄÚÈİ£¬nameÎªÎÄ¼şÃû*/
+/*ä»å½“å‰ç›®å½•ä¸­è¯»å–æ–‡ä»¶å†…å®¹ï¼Œnameä¸ºæ–‡ä»¶å*/
 int Read(ext2_inode *current, char *name) {
     FILE *fp = NULL;
     int i;
     while (fp == NULL)
-        fp = fopen(PATH, "r+"); // ´ò¿ªÎÄ¼şÏµÍ³
+        fp = fopen(PATH, "r+"); // æ‰“å¼€æ–‡ä»¶ç³»ç»Ÿ
 
     int fd = fileno(fp);
-    if (flock(fd, LOCK_SH) == -1) { // Ìí¼Ó¹²ÏíËø
-        perror("ÎŞ·¨¼Ó¶ÁËø");
+    if (flock(fd, LOCK_SH) == -1) { // æ·»åŠ å…±äº«é”
+        perror("æ— æ³•åŠ è¯»é”");
         fclose(fp);
         return -1;
     }
@@ -562,20 +562,20 @@ int Read(ext2_inode *current, char *name) {
                 fseek(fp, 3 * blocksiz + dir.inode * sizeof(ext2_inode), SEEK_SET);
                 fwrite(&node, sizeof(ext2_inode), 1, fp);
 
-                flock(fd, LOCK_UN); // ÊÍ·ÅËø
+                flock(fd, LOCK_UN); // é‡Šæ”¾é”
                 fclose(fp);
                 return 0;
             }
         }
     }
 
-    flock(fd, LOCK_UN); // ÊÍ·ÅËø
+    flock(fd, LOCK_UN); // é‡Šæ”¾é”
     fclose(fp);
-    return 1; // ÎÄ¼şÎ´ÕÒµ½
+    return 1; // æ–‡ä»¶æœªæ‰¾åˆ°
 }
 
 
-/*ÏòÄ¿Â¼ 'current' ÖĞµÄÎÄ¼ş 'name' Ğ´ÈëÊı¾İ¡£Èç¹û¸ÃÎÄ¼şÔÚÄ¿Â¼ÖĞ²»´æÔÚ£¬ÔòÌáÊ¾ÓÃ»§ÏÈ´´½¨ÎÄ¼ş*/
+/*å‘ç›®å½• 'current' ä¸­çš„æ–‡ä»¶ 'name' å†™å…¥æ•°æ®ã€‚å¦‚æœè¯¥æ–‡ä»¶åœ¨ç›®å½•ä¸­ä¸å­˜åœ¨ï¼Œåˆ™æç¤ºç”¨æˆ·å…ˆåˆ›å»ºæ–‡ä»¶*/
 int Write(ext2_inode *current, char *name) {
     FILE *fp = NULL;
     ext2_dir_entry dir;
@@ -588,8 +588,8 @@ int Write(ext2_inode *current, char *name) {
         fp = fopen(PATH, "r+");
 
     int fd = fileno(fp);
-    if (flock(fd, LOCK_EX) == -1) { // Ìí¼Ó¶ÀÕ¼Ëø
-        perror("ÎŞ·¨¼ÓĞ´Ëø");
+    if (flock(fd, LOCK_EX) == -1) { // æ·»åŠ ç‹¬å é”
+        perror("æ— æ³•åŠ å†™é”");
         fclose(fp);
         return -1;
     }
@@ -609,8 +609,8 @@ int Write(ext2_inode *current, char *name) {
         if (i < current->i_size / 32)
             break;
 
-        printf("¸ÃÎÄ¼ş²»´æÔÚ£¬ÇëÏÈ´´½¨ÎÄ¼ş\n");
-        flock(fd, LOCK_UN); // ÊÍ·ÅËø
+        printf("è¯¥æ–‡ä»¶ä¸å­˜åœ¨ï¼Œè¯·å…ˆåˆ›å»ºæ–‡ä»¶\n");
+        flock(fd, LOCK_UN); // é‡Šæ”¾é”
         fclose(fp);
         return 0;
     }
@@ -644,14 +644,14 @@ int Write(ext2_inode *current, char *name) {
     fseek(fp, 3 * blocksiz + dir.inode * sizeof(ext2_inode), SEEK_SET);
     fwrite(&node, sizeof(ext2_inode), 1, fp);
 
-    flock(fd, LOCK_UN); // ÊÍ·ÅËø
+    flock(fd, LOCK_UN); // é‡Šæ”¾é”
     fclose(fp);
     printf("\n");
     return 0;
 }
 
 
-/*´´½¨Ä¿Â¼£¬type=1 ´´½¨ÎÄ¼ş¡¢type=2 ´´½¨Ä¿Â¼¡¢current µ±Ç°Ä¿Â¼µÄË÷Òı½Úµã¡¢name ÎÄ¼şÃû»òÄ¿Â¼Ãû*/
+/*åˆ›å»ºç›®å½•ï¼Œtype=1 åˆ›å»ºæ–‡ä»¶ã€type=2 åˆ›å»ºç›®å½•ã€current å½“å‰ç›®å½•çš„ç´¢å¼•èŠ‚ç‚¹ã€name æ–‡ä»¶åæˆ–ç›®å½•å*/
 int Create(int type, ext2_inode *current, char *name)
 {
     FILE *fout = NULL;
@@ -661,12 +661,12 @@ int Create(int type, ext2_inode *current, char *name)
     int dir_entry_location; // dir entry location
     time_t now;
     ext2_inode ainode;
-    ext2_dir_entry aentry, bentry; // bentry±£´æµ±Ç°ÏµÍ³µÄÄ¿Â¼ÌåĞÅÏ¢
+    ext2_dir_entry aentry, bentry; // bentryä¿å­˜å½“å‰ç³»ç»Ÿçš„ç›®å½•ä½“ä¿¡æ¯
     time(&now);
     fout = fopen(PATH, "r+");
-    node_location = FindInode(); // Ñ°ÕÒ¿ÕË÷Òı
+    node_location = FindInode(); // å¯»æ‰¾ç©ºç´¢å¼•
 
-    // ¼ì²éÊÇ·ñ´æÔÚÖØ¸´ÎÄ¼ş»òÄ¿Â¼Ãû³Æ
+    // æ£€æŸ¥æ˜¯å¦å­˜åœ¨é‡å¤æ–‡ä»¶æˆ–ç›®å½•åç§°
     for (i = 0; i < current->i_size / dirsiz; i++)
     {
         fseek(fout, dir_entry_position(i * sizeof(ext2_dir_entry), current->i_block), SEEK_SET);
@@ -677,11 +677,11 @@ int Create(int type, ext2_inode *current, char *name)
 
     fseek(fout, (data_begin_block + current->i_block[0]) * blocksiz, SEEK_SET);
     fread(&bentry, sizeof(ext2_dir_entry), 1, fout); // current's dir_entry
-    if (type == 1)  //ÎÄ¼ş
+    if (type == 1)  //æ–‡ä»¶
     {
         ainode.i_mode = 1;
-        ainode.i_blocks = 0; //ÎÄ¼şÔİÎŞÄÚÈİ
-        ainode.i_size = 0;   //³õÊ¼ÎÄ¼ş´óĞ¡Îª 0
+        ainode.i_blocks = 0; //æ–‡ä»¶æš‚æ— å†…å®¹
+        ainode.i_size = 0;   //åˆå§‹æ–‡ä»¶å¤§å°ä¸º 0
         ainode.i_atime = now;
         ainode.i_ctime = now;
         ainode.i_mtime = now;
@@ -695,11 +695,11 @@ int Create(int type, ext2_inode *current, char *name)
             ainode.i_pad[i] = (char)(0xff);
         }
     }
-    else //Ä¿Â¼
+    else //ç›®å½•
     {
-        ainode.i_mode = 2;   //Ä¿Â¼
-        ainode.i_blocks = 1; //Ä¿Â¼ µ±Ç°ºÍÉÏÒ»Ä¿Â¼
-        ainode.i_size = 64;  //³õÊ¼´óĞ¡ 32*2=64 //Ò»µ©ĞÂ½¨Ò»¸öÄ¿Â¼£¬¸ÃÄ¿Â¼ÏÂ¾ÍÓĞ"."ºÍ".."
+        ainode.i_mode = 2;   //ç›®å½•
+        ainode.i_blocks = 1; //ç›®å½• å½“å‰å’Œä¸Šä¸€ç›®å½•
+        ainode.i_size = 64;  //åˆå§‹å¤§å° 32*2=64 //ä¸€æ—¦æ–°å»ºä¸€ä¸ªç›®å½•ï¼Œè¯¥ç›®å½•ä¸‹å°±æœ‰"."å’Œ".."
         ainode.i_atime = now;
         ainode.i_ctime = now;
         ainode.i_mtime = now;
@@ -714,17 +714,17 @@ int Create(int type, ext2_inode *current, char *name)
         {
             ainode.i_pad[i] = (char)(0xff);
         }
-        //µ±Ç°Ä¿Â¼
+        //å½“å‰ç›®å½•
         aentry.inode = node_location;
         aentry.rec_len = sizeof(ext2_dir_entry);
         aentry.name_len = 1;
         aentry.file_type = 2;
         strcpy(aentry.name, ".");
-        printf("´´½¨ÁË.dir\n");
+        printf("åˆ›å»ºäº†.dir\n");
         aentry.dir_pad = 0;
         fseek(fout, (data_begin_block + block_location) * blocksiz, SEEK_SET);
         fwrite(&aentry, sizeof(ext2_dir_entry), 1, fout);
-        //ÉÏÒ»¼¶Ä¿Â¼
+        //ä¸Šä¸€çº§ç›®å½•
         aentry.inode = bentry.inode;
         aentry.rec_len = sizeof(ext2_dir_entry);
         aentry.name_len = 2;
@@ -732,38 +732,38 @@ int Create(int type, ext2_inode *current, char *name)
         strcpy(aentry.name, "..");
         aentry.dir_pad = 0;
         fwrite(&aentry, sizeof(ext2_dir_entry), 1, fout);
-        printf("´´½¨ÁË..dir\n");
-        //Ò»¸ö¿ÕÌõÄ¿
+        printf("åˆ›å»ºäº†..dir\n");
+        //ä¸€ä¸ªç©ºæ¡ç›®
         aentry.inode = 0;
         aentry.rec_len = sizeof(ext2_dir_entry);
         aentry.name_len = 0;
         aentry.file_type = 0;
         aentry.name[EXT2_NAME_LEN] = 0;
         aentry.dir_pad = 0;
-        fwrite(&aentry, sizeof(ext2_dir_entry), 14, fout); //Çå¿ÕÊı¾İ¿é
+        fwrite(&aentry, sizeof(ext2_dir_entry), 14, fout); //æ¸…ç©ºæ•°æ®å—
     }                                                      // end else
-    //±£´æĞÂ½¨inode
+    //ä¿å­˜æ–°å»ºinode
     fseek(fout, 3 * blocksiz + (node_location) * sizeof(ext2_inode), SEEK_SET);
     fwrite(&ainode, sizeof(ext2_inode), 1, fout);
-    // ½«ĞÂ½¨inode µÄĞÅÏ¢Ğ´Èëcurrent Ö¸ÏòµÄÊı¾İ¿é
+    // å°†æ–°å»ºinode çš„ä¿¡æ¯å†™å…¥current æŒ‡å‘çš„æ•°æ®å—
     aentry.inode = node_location;
     aentry.rec_len = dirsiz;
     aentry.name_len = strlen(name);
     if (type == 1)
     {
         aentry.file_type = 1;
-    } //ÎÄ¼ş
+    } //æ–‡ä»¶
     else
     {
         aentry.file_type = 2;
-    } //Ä¿Â¼
+    } //ç›®å½•
     strcpy(aentry.name, name);
     aentry.dir_pad = 0;
     dir_entry_location = FindEntry(current);
-    fseek(fout, dir_entry_location, SEEK_SET); //¶¨Î»ÌõÄ¿Î»ÖÃ
+    fseek(fout, dir_entry_location, SEEK_SET); //å®šä½æ¡ç›®ä½ç½®
     fwrite(&aentry, sizeof(ext2_dir_entry), 1, fout);
 
-    //±£´æcurrent µÄĞÅÏ¢,bentry ÊÇcurrent Ö¸ÏòµÄblock ÖĞµÄµÚÒ»Ìõ
+    //ä¿å­˜current çš„ä¿¡æ¯,bentry æ˜¯current æŒ‡å‘çš„block ä¸­çš„ç¬¬ä¸€æ¡
     //ext2_inode cinode;
     fseek(fout, 3 * blocksiz + (bentry.inode) * sizeof(ext2_inode), SEEK_SET);
 
@@ -775,7 +775,7 @@ int Create(int type, ext2_inode *current, char *name)
     return 0;
 }
 
-/*ÔÚµ±Ç°Ä¿Â¼É¾³ıÄ¿Â¼»òÎÄ¼ş*/
+/*åœ¨å½“å‰ç›®å½•åˆ é™¤ç›®å½•æˆ–æ–‡ä»¶*/
 int Delete(int type, ext2_inode *current, char *name)
 {
     FILE *fout = NULL;
@@ -784,7 +784,7 @@ int Delete(int type, ext2_inode *current, char *name)
     int block_location2, block_location3;
     ext2_inode cinode;
     ext2_dir_entry centry, dentry, eentry;
-    // ³õÊ¼»¯É¾³ıÌõÄ¿µÄ¿Õ½á¹¹
+    // åˆå§‹åŒ–åˆ é™¤æ¡ç›®çš„ç©ºç»“æ„
     dentry.inode = 0;
     dentry.rec_len = sizeof(ext2_dir_entry);
     dentry.name_len = 0;
@@ -793,10 +793,10 @@ int Delete(int type, ext2_inode *current, char *name)
     dentry.dir_pad = 0;
 
     fout = fopen(PATH, "r+");
-    t = (int)(current->i_size / dirsiz); // ¼ÆËãµ±Ç°Ä¿Â¼ÌõÄ¿ÊıÁ¿
-    flag = 0; // ÓÃÓÚ±ê¼ÇÊÇ·ñÕÒµ½Ä¿±êÎÄ¼ş»òÄ¿Â¼
+    t = (int)(current->i_size / dirsiz); // è®¡ç®—å½“å‰ç›®å½•æ¡ç›®æ•°é‡
+    flag = 0; // ç”¨äºæ ‡è®°æ˜¯å¦æ‰¾åˆ°ç›®æ ‡æ–‡ä»¶æˆ–ç›®å½•
 
-    // ²éÕÒÄ¿Â¼Ïî£¬¶¨Î»µ½Ä¿±êÎÄ¼ş»òÄ¿Â¼
+    // æŸ¥æ‰¾ç›®å½•é¡¹ï¼Œå®šä½åˆ°ç›®æ ‡æ–‡ä»¶æˆ–ç›®å½•
     for (i = 0; i < t; i++)
     {
         dir_entry_location = dir_entry_position(i * dirsiz, current->i_block);
@@ -809,35 +809,35 @@ int Delete(int type, ext2_inode *current, char *name)
             break;
         }
     }
-    // Èç¹ûÕÒµ½ÁËÄ¿±êÎÄ¼ş»òÄ¿Â¼
+    // å¦‚æœæ‰¾åˆ°äº†ç›®æ ‡æ–‡ä»¶æˆ–ç›®å½•
     if (flag)
     {
-        node_location = centry.inode;  // »ñÈ¡inodeºÅ
-        fseek(fout, 3 * blocksiz + node_location * sizeof(ext2_inode), SEEK_SET); // ¶¨Î»µ½inodeÎ»ÖÃ
-        fread(&cinode, sizeof(ext2_inode), 1, fout); // ¶ÁÈ¡inodeĞÅÏ¢
+        node_location = centry.inode;  // è·å–inodeå·
+        fseek(fout, 3 * blocksiz + node_location * sizeof(ext2_inode), SEEK_SET); // å®šä½åˆ°inodeä½ç½®
+        fread(&cinode, sizeof(ext2_inode), 1, fout); // è¯»å–inodeä¿¡æ¯
 
-        // É¾³ıÄ¿Â¼
+        // åˆ é™¤ç›®å½•
         if (type == 2)
         {
-            while (cinode.i_size > 2 * dirsiz) // É¾³ıÄ¿Â¼ÖĞµÄÄÚÈİ£¬ÖÁÉÙ±£Áôµ±Ç°Ä¿Â¼ÏîºÍ"."Ä¿Â¼Ïî
+            while (cinode.i_size > 2 * dirsiz) // åˆ é™¤ç›®å½•ä¸­çš„å†…å®¹ï¼Œè‡³å°‘ä¿ç•™å½“å‰ç›®å½•é¡¹å’Œ"."ç›®å½•é¡¹
             {
                 fseek(fout, dir_entry_position(cinode.i_size - dirsiz, cinode.i_block), SEEK_SET);
                 fread(&eentry, sizeof(ext2_dir_entry), 1, fout);    
-                Delete(eentry.file_type, &cinode, eentry.name); // µİ¹éÉ¾³ı×ÓÄ¿Â¼»òÎÄ¼ş
+                Delete(eentry.file_type, &cinode, eentry.name); // é€’å½’åˆ é™¤å­ç›®å½•æˆ–æ–‡ä»¶
             }
 
-            // É¾³ıµ±Ç°Ä¿Â¼µÄ¿éºÍinode
+            // åˆ é™¤å½“å‰ç›®å½•çš„å—å’Œinode
             DelBlock(cinode.i_block[0]);
             DelInode(node_location);
 
-            // ¸üĞÂµ±Ç°Ä¿Â¼ÌõÄ¿£¬É¾³ıÄ¿Â¼Ïî
+            // æ›´æ–°å½“å‰ç›®å½•æ¡ç›®ï¼Œåˆ é™¤ç›®å½•é¡¹
             dir_entry_location = dir_entry_position(current->i_size - dirsiz, current->i_block);
             fseek(fout, dir_entry_location, SEEK_SET);
-            fread(&centry, dirsiz, 1, fout); // ¶ÁÈ¡×îºóÒ»ÌõÄ¿Â¼Ïî
+            fread(&centry, dirsiz, 1, fout); // è¯»å–æœ€åä¸€æ¡ç›®å½•é¡¹
             fseek(fout, dir_entry_location, SEEK_SET);
-            fwrite(&dentry, dirsiz, 1, fout); // Çå¿Õ¸ÃÎ»ÖÃ
+            fwrite(&dentry, dirsiz, 1, fout); // æ¸…ç©ºè¯¥ä½ç½®
 
-            // ÊÍ·Å¶àÓàµÄÊı¾İ¿é
+            // é‡Šæ”¾å¤šä½™çš„æ•°æ®å—
             dir_entry_location -= data_begin_block * blocksiz;
             if (dir_entry_location % blocksiz == 0)
             {
@@ -863,29 +863,29 @@ int Delete(int type, ext2_inode *current, char *name)
             }
             current->i_size -= dirsiz;
 
-            // Èç¹ûÉ¾³ıµÄÌõÄ¿²»ÊÇ×îºóÒ»Ìõ£¬ÓÃ×îºóÒ»ÌõÄ¿Â¼Ïî¸²¸ÇÉ¾³ıÏî
+            // å¦‚æœåˆ é™¤çš„æ¡ç›®ä¸æ˜¯æœ€åä¸€æ¡ï¼Œç”¨æœ€åä¸€æ¡ç›®å½•é¡¹è¦†ç›–åˆ é™¤é¡¹
             if (j * dirsiz < current->i_size)
             {
                 dir_entry_location = dir_entry_position(j * dirsiz, current->i_block);
                 fseek(fout, dir_entry_location, SEEK_SET);
                 fwrite(&centry, dirsiz, 1, fout);
             }
-            printf("Ä¿Â¼ %s ±»É¾µôÁË!\n", name);
+            printf("ç›®å½• %s è¢«åˆ æ‰äº†!\n", name);
         }
-        // É¾³ıÎÄ¼ş
+        // åˆ é™¤æ–‡ä»¶
         else
         {
-            // É¾³ıÖ±½ÓÖ¸ÏòµÄ¿é
+            // åˆ é™¤ç›´æ¥æŒ‡å‘çš„å—
             for (i = 0; i < 6; i++)
             {
                 if (cinode.i_blocks == 0)
                     break;
                 block_location = cinode.i_block[i];
-                DelBlock(block_location); // É¾³ı¿é
+                DelBlock(block_location); // åˆ é™¤å—
                 cinode.i_blocks--;
             }
 
-            // É¾³ıÒ»¼¶Ë÷ÒıÖĞµÄ¿é
+            // åˆ é™¤ä¸€çº§ç´¢å¼•ä¸­çš„å—
             if (cinode.i_blocks > 0)
             {
                 block_location = cinode.i_block[6];
@@ -895,13 +895,13 @@ int Delete(int type, ext2_inode *current, char *name)
                     if (cinode.i_blocks == 0)
                         break;
                     fread(&block_location2, sizeof(int), 1, fout);
-                    DelBlock(block_location2); // É¾³ı¿é
+                    DelBlock(block_location2); // åˆ é™¤å—
                     cinode.i_blocks--;
                 }
-                DelBlock(block_location); // É¾³ıÒ»¼¶Ë÷Òı
+                DelBlock(block_location); // åˆ é™¤ä¸€çº§ç´¢å¼•
             }
 
-            // É¾³ı¶ş¼¶Ë÷ÒıÖĞµÄ¿é
+            // åˆ é™¤äºŒçº§ç´¢å¼•ä¸­çš„å—
             if (cinode.i_blocks > 0)
             {
                 block_location = cinode.i_block[7];
@@ -915,24 +915,24 @@ int Delete(int type, ext2_inode *current, char *name)
                         if (cinode.i_blocks == 0)
                             break;
                         fread(&block_location3, sizeof(int), 1, fout);
-                        DelBlock(block_location3); // É¾³ı¿é
+                        DelBlock(block_location3); // åˆ é™¤å—
                         cinode.i_blocks--;
                     }
-                    DelBlock(block_location2); // É¾³ı¶ş¼¶Ë÷Òı
+                    DelBlock(block_location2); // åˆ é™¤äºŒçº§ç´¢å¼•
                 }
-                DelBlock(block_location); // É¾³ıÒ»¼¶Ë÷Òı
+                DelBlock(block_location); // åˆ é™¤ä¸€çº§ç´¢å¼•
             }
 
-            // É¾³ıÎÄ¼şµÄinode
+            // åˆ é™¤æ–‡ä»¶çš„inode
             DelInode(node_location);
-            // ¸üĞÂµ±Ç°Ä¿Â¼µÄÌõÄ¿
+            // æ›´æ–°å½“å‰ç›®å½•çš„æ¡ç›®
             dir_entry_location = dir_entry_position(current->i_size - dirsiz, current->i_block);
             fseek(fout, dir_entry_location, SEEK_SET);
-            fread(&centry, dirsiz, 1, fout); // ¶ÁÈ¡×îºóÒ»ÌõÄ¿Â¼Ïî
+            fread(&centry, dirsiz, 1, fout); // è¯»å–æœ€åä¸€æ¡ç›®å½•é¡¹
             fseek(fout, dir_entry_location, SEEK_SET);
-            fwrite(&dentry, dirsiz, 1, fout); // Çå¿Õ¸ÃÎ»ÖÃ
+            fwrite(&dentry, dirsiz, 1, fout); // æ¸…ç©ºè¯¥ä½ç½®
 
-            // ÊÍ·ÅÊı¾İ¿é
+            // é‡Šæ”¾æ•°æ®å—
             dir_entry_location -= data_begin_block * blocksiz;
             if (dir_entry_location % blocksiz == 0)
             {
@@ -958,7 +958,7 @@ int Delete(int type, ext2_inode *current, char *name)
             }
             current->i_size -= dirsiz;
 
-            // Èç¹ûÉ¾³ıµÄÌõÄ¿²»ÊÇ×îºóÒ»Ìõ£¬ÓÃ×îºóÒ»ÌõÄ¿Â¼Ïî¸²¸ÇÉ¾³ıÏî
+            // å¦‚æœåˆ é™¤çš„æ¡ç›®ä¸æ˜¯æœ€åä¸€æ¡ï¼Œç”¨æœ€åä¸€æ¡ç›®å½•é¡¹è¦†ç›–åˆ é™¤é¡¹
             if (j * dirsiz < current->i_size)
             {
                 dir_entry_location = dir_entry_position(j * dirsiz, current->i_block);
@@ -966,350 +966,350 @@ int Delete(int type, ext2_inode *current, char *name)
                 fwrite(&centry, dirsiz, 1, fout);
             }
 
-            printf("ÎÄ¼ş %s ±»É¾µôÁË!\n", name);
+            printf("æ–‡ä»¶ %s è¢«åˆ æ‰äº†!\n", name);
         }
 
-        // ¸üĞÂµ±Ç°Ä¿Â¼inode
+        // æ›´æ–°å½“å‰ç›®å½•inode
         fseek(fout, (data_begin_block + current->i_block[0]) * blocksiz, SEEK_SET);
         fread(&centry, sizeof(ext2_dir_entry), 1, fout);
         fseek(fout, 3 * blocksiz + (centry.inode) * sizeof(ext2_inode), SEEK_SET);
-        fwrite(current, sizeof(ext2_inode), 1, fout); // ¸üĞÂÄ¿Â¼inode
+        fwrite(current, sizeof(ext2_inode), 1, fout); // æ›´æ–°ç›®å½•inode
     }
     fclose(fout);
 }
 
-/* ÁĞ³öµ±Ç°Ä¿Â¼ÖĞµÄÎÄ¼şºÍ×ÓÄ¿Â¼*/
+/* åˆ—å‡ºå½“å‰ç›®å½•ä¸­çš„æ–‡ä»¶å’Œå­ç›®å½•*/
 void ls(ext2_inode *current)
 {
-    ext2_dir_entry dir; // Ä¿Â¼Ïî
+    ext2_dir_entry dir; // ç›®å½•é¡¹
     int i, j;
-    char timestr[150]; // ÓÃÓÚ´æ´¢Ê±¼äµÄ×Ö·û´®
-    ext2_inode node;   // ÎÄ¼ş»òÄ¿Â¼µÄË÷Òı½Úµã
+    char timestr[150]; // ç”¨äºå­˜å‚¨æ—¶é—´çš„å­—ç¬¦ä¸²
+    ext2_inode node;   // æ–‡ä»¶æˆ–ç›®å½•çš„ç´¢å¼•èŠ‚ç‚¹
 
-    // ´ò¿ªÎÄ¼ş
+    // æ‰“å¼€æ–‡ä»¶
     f = fopen(PATH, "r+");
-    printf("ÀàĞÍ\t\tÎÄ¼şÃû\t\t´´½¨Ê±¼ä\t\t\t×îºó·ÃÎÊÊ±¼ä\t\t\tĞŞ¸ÄÊ±¼ä\n");
-    printf("\n×¢Òâ£¡current->i_size:%d\n", current->i_size);
+    printf("ç±»å‹\t\tæ–‡ä»¶å\t\tåˆ›å»ºæ—¶é—´\t\t\tæœ€åè®¿é—®æ—¶é—´\t\t\tä¿®æ”¹æ—¶é—´\n");
+    printf("\næ³¨æ„ï¼current->i_size:%d\n", current->i_size);
 
-    // ±éÀúµ±Ç°Ä¿Â¼µÄËùÓĞÌõÄ¿
+    // éå†å½“å‰ç›®å½•çš„æ‰€æœ‰æ¡ç›®
     for (i = 0; i < current->i_size / 32; i++)
     {
-        fseek(f, dir_entry_position(i * 32, current->i_block), SEEK_SET); // ¶¨Î»µ½Ä¿Â¼Ïî
-        fread(&dir, sizeof(ext2_dir_entry), 1, f);  // ¶ÁÈ¡Ä¿Â¼Ïî
-        fseek(f, 3 * blocksiz + dir.inode * sizeof(ext2_inode), SEEK_SET); // ¶¨Î»µ½Ë÷Òı½Úµã
-        fread(&node, sizeof(ext2_inode), 1, f);     // ¶ÁÈ¡Ë÷Òı½Úµã
+        fseek(f, dir_entry_position(i * 32, current->i_block), SEEK_SET); // å®šä½åˆ°ç›®å½•é¡¹
+        fread(&dir, sizeof(ext2_dir_entry), 1, f);  // è¯»å–ç›®å½•é¡¹
+        fseek(f, 3 * blocksiz + dir.inode * sizeof(ext2_inode), SEEK_SET); // å®šä½åˆ°ç´¢å¼•èŠ‚ç‚¹
+        fread(&node, sizeof(ext2_inode), 1, f);     // è¯»å–ç´¢å¼•èŠ‚ç‚¹
 
-        // ¸ñÊ½»¯Ê±¼ä×Ö·û´®
+        // æ ¼å¼åŒ–æ—¶é—´å­—ç¬¦ä¸²
         strcpy(timestr, "");
-        strcat(timestr, asctime(localtime(&node.i_ctime))); // ´´½¨Ê±¼ä
-        strcat(timestr, asctime(localtime(&node.i_atime))); // ×îºó·ÃÎÊÊ±¼ä
-        strcat(timestr, asctime(localtime(&node.i_mtime))); // ĞŞ¸ÄÊ±¼ä
+        strcat(timestr, asctime(localtime(&node.i_ctime))); // åˆ›å»ºæ—¶é—´
+        strcat(timestr, asctime(localtime(&node.i_atime))); // æœ€åè®¿é—®æ—¶é—´
+        strcat(timestr, asctime(localtime(&node.i_mtime))); // ä¿®æ”¹æ—¶é—´
 
-        // Ìæ»»Ê±¼ä×Ö·û´®ÖĞµÄ»»ĞĞ·ûÎªÖÆ±í·û
+        // æ›¿æ¢æ—¶é—´å­—ç¬¦ä¸²ä¸­çš„æ¢è¡Œç¬¦ä¸ºåˆ¶è¡¨ç¬¦
         for (j = 0; j < strlen(timestr) - 1; j++)
             if (timestr[j] == '\n')
             {
                 timestr[j] = '\t';
             }
 
-        // Êä³öÎÄ¼ş»òÄ¿Â¼µÄĞÅÏ¢
+        // è¾“å‡ºæ–‡ä»¶æˆ–ç›®å½•çš„ä¿¡æ¯
         if (dir.file_type == 1)
-            printf("ÎÄ¼ş\t\t%s\t\t%s", dir.name, timestr);
+            printf("æ–‡ä»¶\t\t%s\t\t%s", dir.name, timestr);
         else
-            printf("Ä¿Â¼\t\t%s\t\t%s", dir.name, timestr);
+            printf("ç›®å½•\t\t%s\t\t%s", dir.name, timestr);
     }
 
-    fclose(f); // ¹Ø±ÕÎÄ¼ş
+    fclose(f); // å…³é—­æ–‡ä»¶
 }
 
-/*´Ëº¯ÊıÓÃÓÚĞŞ¸ÄÎÄ¼şÏµÍ³µÄÃÜÂë£¬Èç¹ûÃÜÂëĞŞ¸Ä³É¹¦£¬Ôò·µ»Ø 0£»Èç¹ûÃÜÂëĞŞ¸ÄÊ§°Ü»òÓÃ»§È¡ÏûĞŞ¸Ä£¬Ôò·µ»Ø 1*/
+/*æ­¤å‡½æ•°ç”¨äºä¿®æ”¹æ–‡ä»¶ç³»ç»Ÿçš„å¯†ç ï¼Œå¦‚æœå¯†ç ä¿®æ”¹æˆåŠŸï¼Œåˆ™è¿”å› 0ï¼›å¦‚æœå¯†ç ä¿®æ”¹å¤±è´¥æˆ–ç”¨æˆ·å–æ¶ˆä¿®æ”¹ï¼Œåˆ™è¿”å› 1*/
 int Password()
 {
-    char psw[16], ch[10]; // ÓÃÓÚ´æ´¢ÊäÈëµÄÃÜÂëºÍÈ·ÈÏĞŞ¸ÄµÄÃüÁî
-    printf("ÇëÊäÈë¾ÉÃÜÂë£º\n");
-    scanf("%s", psw); // ÊäÈëµ±Ç°ÃÜÂë
-    if (strcmp(psw, group_desc.password) != 0) // ±È¶ÔÊäÈëµÄ¾ÉÃÜÂëÓë´æ´¢µÄÃÜÂë
+    char psw[16], ch[10]; // ç”¨äºå­˜å‚¨è¾“å…¥çš„å¯†ç å’Œç¡®è®¤ä¿®æ”¹çš„å‘½ä»¤
+    printf("è¯·è¾“å…¥æ—§å¯†ç ï¼š\n");
+    scanf("%s", psw); // è¾“å…¥å½“å‰å¯†ç 
+    if (strcmp(psw, group_desc.password) != 0) // æ¯”å¯¹è¾“å…¥çš„æ—§å¯†ç ä¸å­˜å‚¨çš„å¯†ç 
     {
-        printf("ÃÜÂë´íÎó£¡\n");
-        return 1; // ÃÜÂë´íÎó£¬·µ»Ø 1
+        printf("å¯†ç é”™è¯¯ï¼\n");
+        return 1; // å¯†ç é”™è¯¯ï¼Œè¿”å› 1
     }
     while (1)
     {
-        printf("ÇëÊäÈëĞÂÃÜÂë£º");
-        scanf("%s", psw); // ÊäÈëĞÂÃÜÂë
+        printf("è¯·è¾“å…¥æ–°å¯†ç ï¼š");
+        scanf("%s", psw); // è¾“å…¥æ–°å¯†ç 
         while (1)
         {
-            printf("È·¶¨ĞŞ¸ÄÃÜÂë£¿[Y/N]");
-            scanf("%s", ch); // ÊäÈëÊÇ·ñÈ·ÈÏĞŞ¸ÄÃÜÂë
-            if (ch[0] == 'N' || ch[0] == 'n') // ÓÃ»§Ñ¡ÔñÈ¡ÏûĞŞ¸Ä
+            printf("ç¡®å®šä¿®æ”¹å¯†ç ï¼Ÿ[Y/N]");
+            scanf("%s", ch); // è¾“å…¥æ˜¯å¦ç¡®è®¤ä¿®æ”¹å¯†ç 
+            if (ch[0] == 'N' || ch[0] == 'n') // ç”¨æˆ·é€‰æ‹©å–æ¶ˆä¿®æ”¹
             {
-                printf("ÄúÒÑÈ¡ÏûÃÜÂëĞŞ¸Ä\n");
-                return 1; // ÓÃ»§È¡ÏûĞŞ¸Ä£¬·µ»Ø 1
+                printf("æ‚¨å·²å–æ¶ˆå¯†ç ä¿®æ”¹\n");
+                return 1; // ç”¨æˆ·å–æ¶ˆä¿®æ”¹ï¼Œè¿”å› 1
             }
-            else if (ch[0] == 'Y' || ch[0] == 'y') // ÓÃ»§È·ÈÏĞŞ¸Ä
+            else if (ch[0] == 'Y' || ch[0] == 'y') // ç”¨æˆ·ç¡®è®¤ä¿®æ”¹
             {
-                strcpy(group_desc.password, psw); // ¸üĞÂÃÜÂë
-                f = fopen(PATH, "r+"); // ÖØĞÂ´ò¿ªÎÄ¼ş
-                fseek(f, 0, 0); // ¶¨Î»µ½ÎÄ¼ş¿ªÍ·
-                fwrite(&group_desc, sizeof(ext2_group_desc), 1, f); // ±£´æĞÂµÄÃÜÂë
+                strcpy(group_desc.password, psw); // æ›´æ–°å¯†ç 
+                f = fopen(PATH, "r+"); // é‡æ–°æ‰“å¼€æ–‡ä»¶
+                fseek(f, 0, 0); // å®šä½åˆ°æ–‡ä»¶å¼€å¤´
+                fwrite(&group_desc, sizeof(ext2_group_desc), 1, f); // ä¿å­˜æ–°çš„å¯†ç 
                 fclose(f);
-                return 0; // ÃÜÂëĞŞ¸Ä³É¹¦£¬·µ»Ø 0
+                return 0; // å¯†ç ä¿®æ”¹æˆåŠŸï¼Œè¿”å› 0
             }
             else
-                printf("ÎŞĞ§ÃüÁî\n"); // ÊäÈëÎŞĞ§ÃüÁî£¬ÌáÊ¾ÓÃ»§
+                printf("æ— æ•ˆå‘½ä»¤\n"); // è¾“å…¥æ— æ•ˆå‘½ä»¤ï¼Œæç¤ºç”¨æˆ·
         }
     }
 }
 
- /*ÏÔÊ¾µ±Ç°Ä¿Â¼µÄ¾ø¶ÔÂ·¾¶*/ 
+ /*æ˜¾ç¤ºå½“å‰ç›®å½•çš„ç»å¯¹è·¯å¾„*/ 
 void pwd (char *str, ext2_inode *current) {
     FILE *fout = NULL;
-    char string[100]; // ÓÃÓÚ´æ´¢Â·¾¶×Ö·û´®
-    char *slash = "/"; // ÓÃÓÚÆ´½ÓÂ·¾¶Ê±µÄ·Ö¸ô·û
+    char string[100]; // ç”¨äºå­˜å‚¨è·¯å¾„å­—ç¬¦ä¸²
+    char *slash = "/"; // ç”¨äºæ‹¼æ¥è·¯å¾„æ—¶çš„åˆ†éš”ç¬¦
 
     int node_location, dir_entry_location, block_location;
-    ext2_inode cinode; // µ±Ç°Ä¿Â¼µÄinode½á¹¹
-    ext2_dir_entry pentry, centry;  // ÉÏ¼¶Ä¿Â¼ÌõÄ¿¡¢µ±Ç°Ä¿Â¼ÌõÄ¿
+    ext2_inode cinode; // å½“å‰ç›®å½•çš„inodeç»“æ„
+    ext2_dir_entry pentry, centry;  // ä¸Šçº§ç›®å½•æ¡ç›®ã€å½“å‰ç›®å½•æ¡ç›®
 
-    fout = fopen(PATH, "r+"); // ´ò¿ªÎÄ¼şÏµÍ³
+    fout = fopen(PATH, "r+"); // æ‰“å¼€æ–‡ä»¶ç³»ç»Ÿ
 
-    // ¶¨Î»µ½µ±Ç°Ä¿Â¼µÄ"."ÌõÄ¿£¬¼´µ±Ç°Ä¿Â¼×ÔÉí
+    // å®šä½åˆ°å½“å‰ç›®å½•çš„"."æ¡ç›®ï¼Œå³å½“å‰ç›®å½•è‡ªèº«
     fseek(fout, (data_begin_block + current->i_block[0]) * blocksiz, SEEK_SET); 
-    fread(&centry, sizeof(ext2_dir_entry), 1, fout); // ¶ÁÈ¡µ±Ç°Ä¿Â¼µÄÌõÄ¿ĞÅÏ¢
+    fread(&centry, sizeof(ext2_dir_entry), 1, fout); // è¯»å–å½“å‰ç›®å½•çš„æ¡ç›®ä¿¡æ¯
 
-    // ¶¨Î»µ½µ±Ç°Ä¿Â¼µÄ".."ÌõÄ¿£¬¼´ÉÏÒ»¼¶Ä¿Â¼
+    // å®šä½åˆ°å½“å‰ç›®å½•çš„".."æ¡ç›®ï¼Œå³ä¸Šä¸€çº§ç›®å½•
     fseek(fout, (data_begin_block + current->i_block[0]) * blocksiz + dirsiz, SEEK_SET); 
-    fread(&pentry, sizeof(ext2_dir_entry), 1, fout); // ¶ÁÈ¡ÉÏÒ»¼¶Ä¿Â¼µÄÌõÄ¿ĞÅÏ¢
+    fread(&pentry, sizeof(ext2_dir_entry), 1, fout); // è¯»å–ä¸Šä¸€çº§ç›®å½•çš„æ¡ç›®ä¿¡æ¯
 
-    // ¶¨Î»µ½ÉÏÒ»¼¶Ä¿Â¼µÄinode£¬²¢¶ÁÈ¡¸ÃinodeµÄĞÅÏ¢
+    // å®šä½åˆ°ä¸Šä¸€çº§ç›®å½•çš„inodeï¼Œå¹¶è¯»å–è¯¥inodeçš„ä¿¡æ¯
     fseek(fout, 3 * blocksiz + (pentry.inode) * sizeof(ext2_inode), SEEK_SET);  
-    fread(&cinode, sizeof(ext2_inode), 1, fout); // ¶ÁÈ¡ÉÏÒ»¼¶Ä¿Â¼µÄinodeĞÅÏ¢
+    fread(&cinode, sizeof(ext2_inode), 1, fout); // è¯»å–ä¸Šä¸€çº§ç›®å½•çš„inodeä¿¡æ¯
 
-    // »ñÈ¡ÉÏÒ»¼¶Ä¿Â¼µÄÂ·¾¶²¢±£´æµ½stringÖĞ
+    // è·å–ä¸Šä¸€çº§ç›®å½•çš„è·¯å¾„å¹¶ä¿å­˜åˆ°stringä¸­
     getstring(string, cinode);
     
-    // ¸üĞÂµ±Ç°Ä¿Â¼ÎªÉÏÒ»¼¶Ä¿Â¼
+    // æ›´æ–°å½“å‰ç›®å½•ä¸ºä¸Šä¸€çº§ç›®å½•
     current = &cinode;
 
-    // Èç¹ûµ±Ç°Ä¿Â¼µÄinodeÓëÉÏÒ»¼¶Ä¿Â¼µÄinode²»ÏàÍ¬£¬ËµÃ÷Ã»ÓĞµ½´ï¸ùÄ¿Â¼£¬ĞèÒªµİ¹é
+    // å¦‚æœå½“å‰ç›®å½•çš„inodeä¸ä¸Šä¸€çº§ç›®å½•çš„inodeä¸ç›¸åŒï¼Œè¯´æ˜æ²¡æœ‰åˆ°è¾¾æ ¹ç›®å½•ï¼Œéœ€è¦é€’å½’
     if (centry.inode != pentry.inode) {
-        // Æ´½Óµ±Ç°Ä¿Â¼Â·¾¶µ½ÉÏ¼¶Â·¾¶
+        // æ‹¼æ¥å½“å‰ç›®å½•è·¯å¾„åˆ°ä¸Šçº§è·¯å¾„
         strcat(string, slash);
-        strcat(string, str); // ½«µ±Ç°Ä¿Â¼Ãû¼Óµ½Â·¾¶×Ö·û´®ºóÃæ
-        strcpy(str, string); // ¸üĞÂÂ·¾¶
+        strcat(string, str); // å°†å½“å‰ç›®å½•ååŠ åˆ°è·¯å¾„å­—ç¬¦ä¸²åé¢
+        strcpy(str, string); // æ›´æ–°è·¯å¾„
 
-        // µİ¹éµ÷ÓÃpwd£¬¼ÌĞøÏòÉÏ²éÕÒÉÏÒ»¼¶Ä¿Â¼
+        // é€’å½’è°ƒç”¨pwdï¼Œç»§ç»­å‘ä¸ŠæŸ¥æ‰¾ä¸Šä¸€çº§ç›®å½•
         pwd(str, current);
     }
 }
 
-/*¸ñÊ½»¯Ä£ÄâÎÄ¼şÏµÍ³£¬°üÀ¨³õÊ¼»¯×éÃèÊö·û¡¢Î»Í¼ºÍ¸ùÄ¿Â¼¡£current Ö¸Ïò ext2_inode ÀàĞÍµÄÖ¸Õë£¬ÓÃÓÚÖ¸Ïò¸ùÄ¿Â¼¡£·µ»Ø 0£¬±íÊ¾³É¹¦¡£*/
+/*æ ¼å¼åŒ–æ¨¡æ‹Ÿæ–‡ä»¶ç³»ç»Ÿï¼ŒåŒ…æ‹¬åˆå§‹åŒ–ç»„æè¿°ç¬¦ã€ä½å›¾å’Œæ ¹ç›®å½•ã€‚current æŒ‡å‘ ext2_inode ç±»å‹çš„æŒ‡é’ˆï¼Œç”¨äºæŒ‡å‘æ ¹ç›®å½•ã€‚è¿”å› 0ï¼Œè¡¨ç¤ºæˆåŠŸã€‚*/
 int format(ext2_inode *current)
 {
     FILE *fp = NULL;
     int i;
-    unsigned int zero[blocksiz / 4];                // ÓÃÓÚÌî³ä¿éµÄÁãÊı×é
+    unsigned int zero[blocksiz / 4];                // ç”¨äºå¡«å……å—çš„é›¶æ•°ç»„
     time_t now;
-    time(&now);                                     // »ñÈ¡µ±Ç°Ê±¼ä
-    // ±£Ö¤ÎÄ¼ş´ò¿ª³É¹¦
+    time(&now);                                     // è·å–å½“å‰æ—¶é—´
+    // ä¿è¯æ–‡ä»¶æ‰“å¼€æˆåŠŸ
     while (fp == NULL)
-        fp = fopen(PATH, "w+");                     // ´ò¿ªÎÄ¼şÒÔĞ´Ä£Ê½²Ù×÷
-    // ³õÊ¼»¯ÁãÊı×é
+        fp = fopen(PATH, "w+");                     // æ‰“å¼€æ–‡ä»¶ä»¥å†™æ¨¡å¼æ“ä½œ
+    // åˆå§‹åŒ–é›¶æ•°ç»„
     for (i = 0; i < blocksiz / 4; i++)
         zero[i] = 0;
-    // Çå¿ÕËùÓĞÊı¾İ¿é£¬½«Æä³õÊ¼»¯ÎªÁã
+    // æ¸…ç©ºæ‰€æœ‰æ•°æ®å—ï¼Œå°†å…¶åˆå§‹åŒ–ä¸ºé›¶
     for (i = 0; i < blocks; i++)                   
     {
-        fseek(fp, i * blocksiz, SEEK_SET);          // ¶¨Î»µ½¿éµÄÆğÊ¼Î»ÖÃ
-        fwrite(&zero, blocksiz, 1, fp);            // Ğ´ÈëÁãÊı¾İ
+        fseek(fp, i * blocksiz, SEEK_SET);          // å®šä½åˆ°å—çš„èµ·å§‹ä½ç½®
+        fwrite(&zero, blocksiz, 1, fp);            // å†™å…¥é›¶æ•°æ®
     }
-    // ³õÊ¼»¯×éÃèÊö·û
-    strcpy(group_desc.bg_volume_name, "Volume_name"); // ÉèÖÃ¾íÃû
-    group_desc.bg_block_bitmap = 1;                  // ¿éÎ»Í¼ËùÔÚ¿éºÅ
-    group_desc.bg_inode_bitmap = 2;                  // Ë÷Òı½ÚµãÎ»Í¼ËùÔÚ¿éºÅ
-    group_desc.bg_inode_table = 3;                   // Ë÷Òı½Úµã±íÆğÊ¼¿éºÅ
-    group_desc.bg_free_blocks_count = 4095;          // ¿ÉÓÃ¿éÊı£¨³ıÈ¥¸ùÄ¿Â¼Õ¼ÓÃ¿é£©
-    group_desc.bg_free_inodes_count = 4095;          // ¿ÉÓÃË÷Òı½ÚµãÊı
-    group_desc.bg_used_dirs_count = 1;               // ÒÑÓÃÄ¿Â¼Êı
-    strcpy(group_desc.password, "9331");                   // ÉèÖÃÄ¬ÈÏÃÜÂë
+    // åˆå§‹åŒ–ç»„æè¿°ç¬¦
+    strcpy(group_desc.bg_volume_name, "Volume_name"); // è®¾ç½®å·å
+    group_desc.bg_block_bitmap = 1;                  // å—ä½å›¾æ‰€åœ¨å—å·
+    group_desc.bg_inode_bitmap = 2;                  // ç´¢å¼•èŠ‚ç‚¹ä½å›¾æ‰€åœ¨å—å·
+    group_desc.bg_inode_table = 3;                   // ç´¢å¼•èŠ‚ç‚¹è¡¨èµ·å§‹å—å·
+    group_desc.bg_free_blocks_count = 4095;          // å¯ç”¨å—æ•°ï¼ˆé™¤å»æ ¹ç›®å½•å ç”¨å—ï¼‰
+    group_desc.bg_free_inodes_count = 4095;          // å¯ç”¨ç´¢å¼•èŠ‚ç‚¹æ•°
+    group_desc.bg_used_dirs_count = 1;               // å·²ç”¨ç›®å½•æ•°
+    strcpy(group_desc.password, "9331");                   // è®¾ç½®é»˜è®¤å¯†ç 
     
-    // ½«×éÃèÊö·ûĞ´ÈëµÚÒ»¿é
+    // å°†ç»„æè¿°ç¬¦å†™å…¥ç¬¬ä¸€å—
     fseek(fp, 0, SEEK_SET);
     fwrite(&group_desc, sizeof(ext2_group_desc), 1, fp);
 
-    // ³õÊ¼»¯¿éÎ»Í¼ºÍË÷Òı½ÚµãÎ»Í¼£¬µÚÒ»Î»±ê¼ÇÎªÒÑÓÃ
+    // åˆå§‹åŒ–å—ä½å›¾å’Œç´¢å¼•èŠ‚ç‚¹ä½å›¾ï¼Œç¬¬ä¸€ä½æ ‡è®°ä¸ºå·²ç”¨
     zero[0] = 0x80000000;                           
     fseek(fp, 1 * blocksiz, SEEK_SET);
-    fwrite(&zero, blocksiz, 1, fp);                 // Ğ´Èë¿éÎ»Í¼
+    fwrite(&zero, blocksiz, 1, fp);                 // å†™å…¥å—ä½å›¾
     fseek(fp, 2 * blocksiz, SEEK_SET);
-    fwrite(&zero, blocksiz, 1, fp);                 // Ğ´ÈëË÷Òı½ÚµãÎ»Í¼
+    fwrite(&zero, blocksiz, 1, fp);                 // å†™å…¥ç´¢å¼•èŠ‚ç‚¹ä½å›¾
 
-    // ³õÊ¼»¯Ë÷Òı½Úµã±í£¬ÉèÖÃ¸ùÄ¿Â¼½ÚµãĞÅÏ¢
-    inode.i_mode = 2;                               // Ä¿Â¼ÀàĞÍ
-    inode.i_blocks = 1;                             // Õ¼ÓÃ¿éÊı
-    inode.i_size = 64;                              // Ä¿Â¼´óĞ¡
-    inode.i_ctime = now;                            // ´´½¨Ê±¼ä
-    inode.i_atime = now;                            // ·ÃÎÊÊ±¼ä
-    inode.i_mtime = now;                            // ĞŞ¸ÄÊ±¼ä
-    inode.i_dtime = 0;                              // É¾³ıÊ±¼ä£¨Î´É¾³ı£©
+    // åˆå§‹åŒ–ç´¢å¼•èŠ‚ç‚¹è¡¨ï¼Œè®¾ç½®æ ¹ç›®å½•èŠ‚ç‚¹ä¿¡æ¯
+    inode.i_mode = 2;                               // ç›®å½•ç±»å‹
+    inode.i_blocks = 1;                             // å ç”¨å—æ•°
+    inode.i_size = 64;                              // ç›®å½•å¤§å°
+    inode.i_ctime = now;                            // åˆ›å»ºæ—¶é—´
+    inode.i_atime = now;                            // è®¿é—®æ—¶é—´
+    inode.i_mtime = now;                            // ä¿®æ”¹æ—¶é—´
+    inode.i_dtime = 0;                              // åˆ é™¤æ—¶é—´ï¼ˆæœªåˆ é™¤ï¼‰
     fseek(fp, 3 * blocksiz, SEEK_SET);
-    fwrite(&inode, sizeof(ext2_inode), 1, fp);      // Ğ´ÈëË÷Òı½Úµã±í
+    fwrite(&inode, sizeof(ext2_inode), 1, fp);      // å†™å…¥ç´¢å¼•èŠ‚ç‚¹è¡¨
 
-    // ³õÊ¼»¯¸ùÄ¿Â¼µÄ "." ºÍ ".." Ä¿Â¼Ïî
-    dir.inode = 0;                                  // µ±Ç°Ä¿Â¼ inode ºÅ
-    dir.rec_len = 32;                               // Ä¿Â¼Ïî³¤¶È
-    dir.name_len = 1;                               // Ãû³Æ³¤¶È
-    dir.file_type = 2;                              // ÀàĞÍ£¨Ä¿Â¼£©
-    strcpy(dir.name, ".");                          // µ±Ç°Ä¿Â¼
+    // åˆå§‹åŒ–æ ¹ç›®å½•çš„ "." å’Œ ".." ç›®å½•é¡¹
+    dir.inode = 0;                                  // å½“å‰ç›®å½• inode å·
+    dir.rec_len = 32;                               // ç›®å½•é¡¹é•¿åº¦
+    dir.name_len = 1;                               // åç§°é•¿åº¦
+    dir.file_type = 2;                              // ç±»å‹ï¼ˆç›®å½•ï¼‰
+    strcpy(dir.name, ".");                          // å½“å‰ç›®å½•
     fseek(fp, data_begin_block * blocksiz, SEEK_SET);
-    fwrite(&dir, sizeof(ext2_dir_entry), 1, fp);    // Ğ´Èëµ±Ç°Ä¿Â¼
+    fwrite(&dir, sizeof(ext2_dir_entry), 1, fp);    // å†™å…¥å½“å‰ç›®å½•
 
-    dir.inode = 0;                                  // ¸ùÄ¿Â¼ÉÏ¼¶Ä¿Â¼ÈÔÎª×ÔÉí
+    dir.inode = 0;                                  // æ ¹ç›®å½•ä¸Šçº§ç›®å½•ä»ä¸ºè‡ªèº«
     dir.rec_len = 32;
-    dir.name_len = 2;                               // Ãû³Æ³¤¶È
-    dir.file_type = 2;                              // ÀàĞÍ£¨Ä¿Â¼£©
-    strcpy(dir.name, "..");                         // ÉÏ¼¶Ä¿Â¼
+    dir.name_len = 2;                               // åç§°é•¿åº¦
+    dir.file_type = 2;                              // ç±»å‹ï¼ˆç›®å½•ï¼‰
+    strcpy(dir.name, "..");                         // ä¸Šçº§ç›®å½•
     fseek(fp, data_begin_block * blocksiz + dirsiz, SEEK_SET);
-    fwrite(&dir, sizeof(ext2_dir_entry), 1, fp);    // Ğ´ÈëÉÏ¼¶Ä¿Â¼
+    fwrite(&dir, sizeof(ext2_dir_entry), 1, fp);    // å†™å…¥ä¸Šçº§ç›®å½•
 
-    // µ÷ÓÃ³õÊ¼»¯º¯Êı£¬ÉèÖÃµ±Ç°Ä¿Â¼Ö¸ÕëÎª¸ùÄ¿Â¼
+    // è°ƒç”¨åˆå§‹åŒ–å‡½æ•°ï¼Œè®¾ç½®å½“å‰ç›®å½•æŒ‡é’ˆä¸ºæ ¹ç›®å½•
     initialize(current);
 
-    // ´òÓ¡¸ùÄ¿Â¼ inode ´óĞ¡µ÷ÊÔĞÅÏ¢
-    printf("\n×¢Òâ£¡inode.i_size:%d\n", inode.i_size);
-    fclose(fp);                                     // ¹Ø±ÕÎÄ¼ş
+    // æ‰“å°æ ¹ç›®å½• inode å¤§å°è°ƒè¯•ä¿¡æ¯
+    printf("\næ³¨æ„ï¼inode.i_size:%d\n", inode.i_size);
+    fclose(fp);                                     // å…³é—­æ–‡ä»¶
     return 0;
 }
 
-/**********µÚËÄ²¿·Ö**********/
-/**********½çÃæ¼°mainº¯ÊıÉè¼Æ**********/
+/**********ç¬¬å››éƒ¨åˆ†**********/
+/**********ç•Œé¢åŠmainå‡½æ•°è®¾è®¡**********/
 
-/*Ä£ÄâµÄ Shell »·¾³£¬³ÌĞò½øÈëÒ»¸öÎŞÏŞÑ­»·£¬µÈ´ıÓÃ»§ÊäÈëÃüÁî£¬²¢¸ù¾İ²»Í¬ÃüÁîÖ´ĞĞÏàÓ¦µÄ²Ù×÷¡£ */
+/*æ¨¡æ‹Ÿçš„ Shell ç¯å¢ƒï¼Œç¨‹åºè¿›å…¥ä¸€ä¸ªæ— é™å¾ªç¯ï¼Œç­‰å¾…ç”¨æˆ·è¾“å…¥å‘½ä»¤ï¼Œå¹¶æ ¹æ®ä¸åŒå‘½ä»¤æ‰§è¡Œç›¸åº”çš„æ“ä½œã€‚ */
 void shellloop(ext2_inode currentdir)
 {
     char command[10], var1[10], var2[128], path[10];
     ext2_inode temp;
     int i, j;
     char currentstring[20];
-    // ÃüÁî±í£¬´æ´¢Ö§³ÖµÄÃüÁî
+    // å‘½ä»¤è¡¨ï¼Œå­˜å‚¨æ”¯æŒçš„å‘½ä»¤
     char ctable[14][10] = {"create", "delete", "cd", "close", "read", "write", "password", "format", "exit", "login", "logout", "ls", "pwd", "help"};
 
-    // ÎŞÏŞÑ­»·£¬µÈ´ıÓÃ»§ÊäÈëÃüÁî
+    // æ— é™å¾ªç¯ï¼Œç­‰å¾…ç”¨æˆ·è¾“å…¥å‘½ä»¤
     while (1)
     {
-        // »ñÈ¡µ±Ç°Ä¿Â¼Ãû³Æ²¢´òÓ¡ÌáÊ¾·û
+        // è·å–å½“å‰ç›®å½•åç§°å¹¶æ‰“å°æç¤ºç¬¦
         getstring(currentstring, currentdir); 
-        printf("\n[µ±Ç°Ä¿Â¼: %s]> ", currentstring);
+        printf("\n[å½“å‰ç›®å½•: %s]> ", currentstring);
 
-        // ¶ÁÈ¡ÓÃ»§ÊäÈëµÄÃüÁî
+        // è¯»å–ç”¨æˆ·è¾“å…¥çš„å‘½ä»¤
         scanf("%s", command);
 
-        // ±éÀúÃüÁî±í£¬ÕÒµ½¶ÔÓ¦µÄÃüÁîË÷Òı
+        // éå†å‘½ä»¤è¡¨ï¼Œæ‰¾åˆ°å¯¹åº”çš„å‘½ä»¤ç´¢å¼•
         for (i = 0; i < 14; i++)
             if (!strcmp(command, ctable[i]))
                 break;
 
-        // ¸ù¾İÃüÁîÖ´ĞĞ¶ÔÓ¦²Ù×÷
-        if (i == 0 || i == 1) // ´´½¨»òÉ¾³ıÎÄ¼ş/Ä¿Â¼
+        // æ ¹æ®å‘½ä»¤æ‰§è¡Œå¯¹åº”æ“ä½œ
+        if (i == 0 || i == 1) // åˆ›å»ºæˆ–åˆ é™¤æ–‡ä»¶/ç›®å½•
         {
-            scanf("%s", var1); // ÊäÈëÀàĞÍ£¨f: ÎÄ¼ş, d: Ä¿Â¼£©
-            scanf("%s", var2); // ÊäÈëÎÄ¼ş/Ä¿Â¼Ãû³Æ
+            scanf("%s", var1); // è¾“å…¥ç±»å‹ï¼ˆf: æ–‡ä»¶, d: ç›®å½•ï¼‰
+            scanf("%s", var2); // è¾“å…¥æ–‡ä»¶/ç›®å½•åç§°
             if (var1[0] == 'f')
-                j = 1; // ÎÄ¼ş
+                j = 1; // æ–‡ä»¶
             else if (var1[0] == 'd')
-                j = 2; // Ä¿Â¼
+                j = 2; // ç›®å½•
             else
             {
-                printf("´íÎó: µÚÒ»¸ö²ÎÊı±ØĞëÊÇ [f/d]\n");
+                printf("é”™è¯¯: ç¬¬ä¸€ä¸ªå‚æ•°å¿…é¡»æ˜¯ [f/d]\n");
                 continue;
             }
 
-            if (i == 0) // ´´½¨²Ù×÷
+            if (i == 0) // åˆ›å»ºæ“ä½œ
             {
                 if (Create(j, &currentdir, var2) == 1)
-                    printf("Ê§°Ü: ÎŞ·¨´´½¨ %s\n", var2);
+                    printf("å¤±è´¥: æ— æ³•åˆ›å»º %s\n", var2);
                 else
-                    printf("³É¹¦: ´´½¨ÁË %s\n", var2);
+                    printf("æˆåŠŸ: åˆ›å»ºäº† %s\n", var2);
             }
-            else // É¾³ı²Ù×÷
+            else // åˆ é™¤æ“ä½œ
             {
                 if (Delete(j, &currentdir, var2) == 1)
-                    printf("Ê§°Ü: ÎŞ·¨É¾³ı %s\n", var2);
+                    printf("å¤±è´¥: æ— æ³•åˆ é™¤ %s\n", var2);
                 else
-                    printf("³É¹¦: É¾³ıÁË %s\n", var2);
+                    printf("æˆåŠŸ: åˆ é™¤äº† %s\n", var2);
             }
         }
    else if (i == 2) // cd - Change Directory
         {
-            scanf("%s", var2); // ÊäÈëÄ¿±êÄ¿Â¼
+            scanf("%s", var2); // è¾“å…¥ç›®æ ‡ç›®å½•
             i = 0;
             j = 0;
             temp = currentdir;
             while (1)
             {
-                path[i] = var2[j]; // ¹¹½¨Â·¾¶
+                path[i] = var2[j]; // æ„å»ºè·¯å¾„
                 if (path[i] == '/')
                 {
                     if (j == 0)
-                        initialize(&currentdir); // Èç¹ûÊÇ¸ùÄ¿Â¼£¬³õÊ¼»¯
-                    else if (i == 0) // Ä¿Â¼ÃûÖĞ²»ÄÜ°üº¬ '/'
+                        initialize(&currentdir); // å¦‚æœæ˜¯æ ¹ç›®å½•ï¼Œåˆå§‹åŒ–
+                    else if (i == 0) // ç›®å½•åä¸­ä¸èƒ½åŒ…å« '/'
                     {
-                        printf("Â·¾¶´íÎó!\n");
+                        printf("è·¯å¾„é”™è¯¯!\n");
                         break;
                     }
-                    else // ½øÈëÖ¸¶¨Ä¿Â¼
+                    else // è¿›å…¥æŒ‡å®šç›®å½•
                     {
-                        path[i] = '\0'; // ÁÙÊ±´æ´¢Ä¿Â¼Â·¾¶
+                        path[i] = '\0'; // ä¸´æ—¶å­˜å‚¨ç›®å½•è·¯å¾„
                         if (Open(&currentdir, path) == 1)
                         {
-                            printf("Â·¾¶²»¶Ô!\n");
+                            printf("è·¯å¾„ä¸å¯¹!\n");
                             currentdir = temp;
                         }
                     }
-                    i = 0; // ÖØĞÂÉèÖÃÂ·¾¶
+                    i = 0; // é‡æ–°è®¾ç½®è·¯å¾„
                 }
-                else if (path[i] == '\0') // Â·¾¶½áÊø
+                else if (path[i] == '\0') // è·¯å¾„ç»“æŸ
                 {
                     if (i == 0)
                         break;
                     if (Open(&currentdir, path) == 1)
                     {
-                        printf("Â·¾¶´íÎó!\n");
+                        printf("è·¯å¾„é”™è¯¯!\n");
                         currentdir = temp;
                     }
                     break;
                 }
                 else
-                    i++; // Ôö¼ÓÂ·¾¶×Ö·ûË÷Òı
-                j++; // Ôö¼ÓÓÃ»§ÊäÈë×Ö·ûË÷Òı
+                    i++; // å¢åŠ è·¯å¾„å­—ç¬¦ç´¢å¼•
+                j++; // å¢åŠ ç”¨æˆ·è¾“å…¥å­—ç¬¦ç´¢å¼•
             }
         }
-        else if (i == 3) // ¹Ø±ÕÎÄ¼ş
+        else if (i == 3) // å…³é—­æ–‡ä»¶
         {
-            scanf("%d", &i); // ÊäÈëÒª¹Ø±ÕµÄÎÄ¼şÊıÁ¿
+            scanf("%d", &i); // è¾“å…¥è¦å…³é—­çš„æ–‡ä»¶æ•°é‡
             for (j = 0; j < i; j++)
                 if (Close(&currentdir) == 1)
                 {
-                    printf("¾¯¸æ: ÊıÁ¿ %d ³¬¹ıÁË´ò¿ªµÄÎÄ¼şÊı\n", i);
+                    printf("è­¦å‘Š: æ•°é‡ %d è¶…è¿‡äº†æ‰“å¼€çš„æ–‡ä»¶æ•°\n", i);
                     break;
                 }
         }
-        else if (i == 4) // ¶ÁÈ¡ÎÄ¼ş
+        else if (i == 4) // è¯»å–æ–‡ä»¶
         {
-            scanf("%s", var2); // ÊäÈëÎÄ¼şÃû
+            scanf("%s", var2); // è¾“å…¥æ–‡ä»¶å
             if (Read(&currentdir, var2) == 1)
-                printf("Ê§°Ü: ÎŞ·¨¶ÁÈ¡ÎÄ¼ş %s\n", var2);
+                printf("å¤±è´¥: æ— æ³•è¯»å–æ–‡ä»¶ %s\n", var2);
         }
-        else if (i == 5) // Ğ´ÈëÎÄ¼ş
+        else if (i == 5) // å†™å…¥æ–‡ä»¶
         {
-            printf("ÇëÊäÈëÒªĞ´ÈëµÄÊı¾İ£¬ESC½áÊø\n");
-            scanf("%s", var2); // ÊäÈëÎÄ¼şÃû
+            printf("è¯·è¾“å…¥è¦å†™å…¥çš„æ•°æ®ï¼ŒESCç»“æŸ\n");
+            scanf("%s", var2); // è¾“å…¥æ–‡ä»¶å
             if (Write(&currentdir, var2) == 1)
-                printf("Ê§°Ü: ÎŞ·¨Ğ´ÈëÎÄ¼ş %s\n", var2);
+                printf("å¤±è´¥: æ— æ³•å†™å…¥æ–‡ä»¶ %s\n", var2);
         }
-        else if (i == 6) // ĞŞ¸ÄÃÜÂë
+        else if (i == 6) // ä¿®æ”¹å¯†ç 
             Password();
-        else if (i == 7) //¸ñÊ½»¯
+        else if (i == 7) //æ ¼å¼åŒ–
         {
             while (1)
             {
@@ -1327,122 +1327,122 @@ void shellloop(ext2_inode currentdir)
                     printf("please input [Y/N]");
             }
         }
-       else if (i == 8) // exit - ÍË³öÎÄ¼şÏµÍ³
+       else if (i == 8) // exit - é€€å‡ºæ–‡ä»¶ç³»ç»Ÿ
         {
             while (1)
         {
-        printf("ÄãÈ·¶¨ÒªÍË³öÎÄ¼şÏµÍ³Âğ£¿[Y/N]\n");
-        scanf("%s", var2); // ¶ÁÈ¡ÓÃ»§ÊäÈë
-        if (var2[0] == 'N' || var2[0] == 'n') // ÓÃ»§Ñ¡Ôñ²»ÍË³ö
+        printf("ä½ ç¡®å®šè¦é€€å‡ºæ–‡ä»¶ç³»ç»Ÿå—ï¼Ÿ[Y/N]\n");
+        scanf("%s", var2); // è¯»å–ç”¨æˆ·è¾“å…¥
+        if (var2[0] == 'N' || var2[0] == 'n') // ç”¨æˆ·é€‰æ‹©ä¸é€€å‡º
             break;
-        else if (var2[0] == 'Y' || var2[0] == 'y') // ÓÃ»§Ñ¡ÔñÍË³ö
-            return; // ÍË³öÎÄ¼şÏµÍ³
+        else if (var2[0] == 'Y' || var2[0] == 'y') // ç”¨æˆ·é€‰æ‹©é€€å‡º
+            return; // é€€å‡ºæ–‡ä»¶ç³»ç»Ÿ
         else
-            printf("\nÇëÊäÈë [Y/N]\n"); // ÌáÊ¾ÓÃ»§ÖØĞÂÊäÈë
+            printf("\nè¯·è¾“å…¥ [Y/N]\n"); // æç¤ºç”¨æˆ·é‡æ–°è¾“å…¥
          }
         }
-        else if (i == 9) // µÇÂ¼
-            printf("´íÎó: ÄúÒÑ¾­µÇÂ¼\n"); // ÌáÊ¾ÓÃ»§ÒÑµÇÂ¼
-        else if (i == 10) // logout - ´ÓÎÄ¼şÏµÍ³ÍË³ö
+        else if (i == 9) // ç™»å½•
+            printf("é”™è¯¯: æ‚¨å·²ç»ç™»å½•\n"); // æç¤ºç”¨æˆ·å·²ç™»å½•
+        else if (i == 10) // logout - ä»æ–‡ä»¶ç³»ç»Ÿé€€å‡º
         {
             while (i)
             {
-        printf("ÄãÈ·¶¨Òª´ÓÎÄ¼şÏµÍ³ÍË³öÂğ£¿[Y/N]"); // ÌáÊ¾ÓÃ»§ÊÇ·ñÍË³ö
-        scanf("%s", var1); // ¶ÁÈ¡ÓÃ»§ÊäÈë
-        if (var1[0] == 'N' || var1[0] == 'n') // ÓÃ»§Ñ¡Ôñ²»ÍË³ö
+        printf("ä½ ç¡®å®šè¦ä»æ–‡ä»¶ç³»ç»Ÿé€€å‡ºå—ï¼Ÿ[Y/N]"); // æç¤ºç”¨æˆ·æ˜¯å¦é€€å‡º
+        scanf("%s", var1); // è¯»å–ç”¨æˆ·è¾“å…¥
+        if (var1[0] == 'N' || var1[0] == 'n') // ç”¨æˆ·é€‰æ‹©ä¸é€€å‡º
             break;
-        else if (var1[0] == 'Y' || var1[0] == 'y') // ÓÃ»§Ñ¡ÔñÍË³ö
+        else if (var1[0] == 'Y' || var1[0] == 'y') // ç”¨æˆ·é€‰æ‹©é€€å‡º
         {
-            initialize(&currentdir); // ÖØĞÂ³õÊ¼»¯ÎÄ¼şÏµÍ³
+            initialize(&currentdir); // é‡æ–°åˆå§‹åŒ–æ–‡ä»¶ç³»ç»Ÿ
             while (1)
             {
-                printf("ÇëÊäÈëÃüÁî: ");
-                scanf("%s", var2); // ¶ÁÈ¡ÓÃ»§ÊäÈëµÄÃüÁî
-                if (strcmp(var2, "login") == 0) // Èç¹ûÊäÈëµÄÊÇ "login" ÃüÁî
+                printf("è¯·è¾“å…¥å‘½ä»¤: ");
+                scanf("%s", var2); // è¯»å–ç”¨æˆ·è¾“å…¥çš„å‘½ä»¤
+                if (strcmp(var2, "login") == 0) // å¦‚æœè¾“å…¥çš„æ˜¯ "login" å‘½ä»¤
                 {
-                    if (login() == 0) // µ÷ÓÃµÇÂ¼º¯Êı£¬Èç¹ûµÇÂ¼³É¹¦
+                    if (login() == 0) // è°ƒç”¨ç™»å½•å‡½æ•°ï¼Œå¦‚æœç™»å½•æˆåŠŸ
                     {
-                        i = 0; // ÉèÖÃ i Îª 0£¬ÍË³öÍâ²¿Ñ­»·
+                        i = 0; // è®¾ç½® i ä¸º 0ï¼Œé€€å‡ºå¤–éƒ¨å¾ªç¯
                         break;
                     }
                 }
-                else if (strcmp(var2, "exit") == 0) // Èç¹ûÊäÈëµÄÊÇ "exit" ÃüÁî
-                    return; // ÍË³ö³ÌĞò
+                else if (strcmp(var2, "exit") == 0) // å¦‚æœè¾“å…¥çš„æ˜¯ "exit" å‘½ä»¤
+                    return; // é€€å‡ºç¨‹åº
             }
         }
         else
-            printf("ÇëÊäÈë [Y/N]"); // ÌáÊ¾ÓÃ»§ÖØĞÂÊäÈë
+            printf("è¯·è¾“å…¥ [Y/N]"); // æç¤ºç”¨æˆ·é‡æ–°è¾“å…¥
             }
         }
-        else if (i == 11) // ls - ÁĞ³öÄ¿Â¼ÄÚÈİ
-            ls(&currentdir); // µ÷ÓÃ ls º¯ÊıÏÔÊ¾Ä¿Â¼ÄÚÈİ
-        else if (i == 12) // pwd - ´òÓ¡¹¤×÷Ä¿Â¼
+        else if (i == 11) // ls - åˆ—å‡ºç›®å½•å†…å®¹
+            ls(&currentdir); // è°ƒç”¨ ls å‡½æ•°æ˜¾ç¤ºç›®å½•å†…å®¹
+        else if (i == 12) // pwd - æ‰“å°å·¥ä½œç›®å½•
         {
             char string[100];
             for (int j = 0; j < 100; j++)
-                string[j] = 0; // ³õÊ¼»¯×Ö·û´®
-            getstring(currentstring, currentdir); // »ñÈ¡µ±Ç°Ä¿Â¼µÄÄ¿Â¼Ãû
-            pwd(string, &currentdir); // »ñÈ¡¾ø¶ÔÂ·¾¶
-            strcat(string, currentstring); // Æ´½Óµ±Ç°Ä¿Â¼Ãû
+                string[j] = 0; // åˆå§‹åŒ–å­—ç¬¦ä¸²
+            getstring(currentstring, currentdir); // è·å–å½“å‰ç›®å½•çš„ç›®å½•å
+            pwd(string, &currentdir); // è·å–ç»å¯¹è·¯å¾„
+            strcat(string, currentstring); // æ‹¼æ¥å½“å‰ç›®å½•å
             int i = 0;
             for (i = 0; string[i + 1]; i++)
-                string[i] = string[i + 1]; // È¥µô¶àÓàµÄ '/'
-            string[i] = 0; // Ìí¼Ó×Ö·û´®½áÎ²±êÖ¾
-            printf("%s\n", string); // Êä³ö¾ø¶ÔÂ·¾¶
+                string[i] = string[i + 1]; // å»æ‰å¤šä½™çš„ '/'
+            string[i] = 0; // æ·»åŠ å­—ç¬¦ä¸²ç»“å°¾æ ‡å¿—
+            printf("%s\n", string); // è¾“å‡ºç»å¯¹è·¯å¾„
         }
-        else if (i == 13) // °ïÖúĞÅÏ¢
+        else if (i == 13) // å¸®åŠ©ä¿¡æ¯
         {
             printf("************************************************************************************\n");
-            printf("*                             Ä£Äâ ext2 ÎÄ¼şÏµÍ³                                  *\n");
-            printf("* Ö§³ÖµÄÃüÁî£º                                                                    *\n");
-            printf("* 01.ÇĞ»»Ä¿Â¼  : cd+Ä¿Â¼Ãû          02.´´½¨Ä¿Â¼   : create d+Ä¿Â¼Ãû                *\n");
-            printf("* 03.´´½¨ÎÄ¼ş  : create f+ÎÄ¼şÃû    04.É¾³ıÄ¿Â¼   : delete d+Ä¿Â¼Ãû                *\n");
-            printf("* 05.É¾³ıÎÄ¼ş  : delete f+ÎÄ¼şÃû    06.¶ÁÈ¡ÎÄ¼ş   : read+ÎÄ¼şÃû                    *\n");
-            printf("* 07.Ğ´ÈëÎÄ¼ş  : write+ÎÄ¼şÃû       08.ÏÔÊ¾Â·¾¶   : pwd                            *\n");
-            printf("* 09.¹Ø±ÕÎÄ¼ş  : close+ÊıÁ¿         10.ĞŞ¸ÄÃÜÂë   : password                       *\n");
-            printf("* 11.ÁĞ³öÏîÄ¿  : ls                 12.°ïÖú²Ëµ¥   : help                           *\n");
-            printf("* 13.¸ñÊ½»¯´ÅÅÌ: format             14.ÍË³öÏµÍ³   : exit                           *\n");
-            printf("* 15.×¢ÏúÏµÍ³  : logout                                                            *\n");
+            printf("*                             æ¨¡æ‹Ÿ ext2 æ–‡ä»¶ç³»ç»Ÿ                                  *\n");
+            printf("* æ”¯æŒçš„å‘½ä»¤ï¼š                                                                    *\n");
+            printf("* 01.åˆ‡æ¢ç›®å½•  : cd+ç›®å½•å          02.åˆ›å»ºç›®å½•   : create d+ç›®å½•å                *\n");
+            printf("* 03.åˆ›å»ºæ–‡ä»¶  : create f+æ–‡ä»¶å    04.åˆ é™¤ç›®å½•   : delete d+ç›®å½•å                *\n");
+            printf("* 05.åˆ é™¤æ–‡ä»¶  : delete f+æ–‡ä»¶å    06.è¯»å–æ–‡ä»¶   : read+æ–‡ä»¶å                    *\n");
+            printf("* 07.å†™å…¥æ–‡ä»¶  : write+æ–‡ä»¶å       08.æ˜¾ç¤ºè·¯å¾„   : pwd                            *\n");
+            printf("* 09.å…³é—­æ–‡ä»¶  : close+æ•°é‡         10.ä¿®æ”¹å¯†ç    : password                       *\n");
+            printf("* 11.åˆ—å‡ºé¡¹ç›®  : ls                 12.å¸®åŠ©èœå•   : help                           *\n");
+            printf("* 13.æ ¼å¼åŒ–ç£ç›˜: format             14.é€€å‡ºç³»ç»Ÿ   : exit                           *\n");
+            printf("* 15.æ³¨é”€ç³»ç»Ÿ  : logout                                                            *\n");
             printf("************************************************************************************\n");
         }
         else
         {
-            printf("´íÎó: ÎŞĞ§ÃüÁî£¬ÇëÊäÈë help ²é¿´Ö§³ÖµÄÃüÁî¡£\n");
+            printf("é”™è¯¯: æ— æ•ˆå‘½ä»¤ï¼Œè¯·è¾“å…¥ help æŸ¥çœ‹æ”¯æŒçš„å‘½ä»¤ã€‚\n");
         }
     }
 }
 
-/*mainº¯Êı£¬¼ò»¯°æµÄÎÄ¼şÏµÍ³³ÌĞòµÄÖ÷º¯Êı¡£*/
+/*mainå‡½æ•°ï¼Œç®€åŒ–ç‰ˆçš„æ–‡ä»¶ç³»ç»Ÿç¨‹åºçš„ä¸»å‡½æ•°ã€‚*/
 int main()
 {
-    ext2_inode cu; /* µ±Ç°ÓÃ»§µÄ inode ½á¹¹£¬±íÊ¾ÓÃ»§ËùÔÚµÄÄ¿Â¼»òÎÄ¼şÏµÍ³×´Ì¬ */
+    ext2_inode cu; /* å½“å‰ç”¨æˆ·çš„ inode ç»“æ„ï¼Œè¡¨ç¤ºç”¨æˆ·æ‰€åœ¨çš„ç›®å½•æˆ–æ–‡ä»¶ç³»ç»ŸçŠ¶æ€ */
     
-    // Êä³ö»¶Ó­ĞÅÏ¢£¬ÌáÊ¾ÓÃ»§½øÈë Ext2 ÀàËÆÎÄ¼şÏµÍ³
-    printf("ÄãºÃÑ½!»¶Ó­Ê¹ÓÃÎÒµÄÏµÍ³!\n");
+    // è¾“å‡ºæ¬¢è¿ä¿¡æ¯ï¼Œæç¤ºç”¨æˆ·è¿›å…¥ Ext2 ç±»ä¼¼æ–‡ä»¶ç³»ç»Ÿ
+    printf("ä½ å¥½å‘€!æ¬¢è¿ä½¿ç”¨æˆ‘çš„ç³»ç»Ÿ!\n");
 
-    // ³õÊ¼»¯ÎÄ¼şÏµÍ³£¬Èç¹û³õÊ¼»¯Ê§°ÜÔòÍË³ö³ÌĞò
+    // åˆå§‹åŒ–æ–‡ä»¶ç³»ç»Ÿï¼Œå¦‚æœåˆå§‹åŒ–å¤±è´¥åˆ™é€€å‡ºç¨‹åº
     if (initfs(&cu) == 1)
         return 0;
 
-    // ÌáÊ¾ÓÃ»§ÊäÈëÃÜÂë½øĞĞµÇÂ¼
-    if (login() != 0) /* µÇÂ¼Ê§°ÜÊ±ÍË³ö */
+    // æç¤ºç”¨æˆ·è¾“å…¥å¯†ç è¿›è¡Œç™»å½•
+    if (login() != 0) /* ç™»å½•å¤±è´¥æ—¶é€€å‡º */
     {
-        // ÃÜÂë´íÎóÊ±ÏÔÊ¾´íÎóĞÅÏ¢£¬²¢ÍË³ö³ÌĞò
-        printf("ÃÜÂë²»¶Ô ÔÙ¼û£¡\n");
+        // å¯†ç é”™è¯¯æ—¶æ˜¾ç¤ºé”™è¯¯ä¿¡æ¯ï¼Œå¹¶é€€å‡ºç¨‹åº
+        printf("å¯†ç ä¸å¯¹ å†è§ï¼\n");
         
-        // ÏÔÊ¾ÍË³öĞÅÏ¢²¢½áÊø³ÌĞò
+        // æ˜¾ç¤ºé€€å‡ºä¿¡æ¯å¹¶ç»“æŸç¨‹åº
         exitdisplay();
         
         return 0;
     }
 
-    // µÇÂ¼³É¹¦ºó½øÈëÃüÁîĞĞ½»»¥Ä£Ê½
+    // ç™»å½•æˆåŠŸåè¿›å…¥å‘½ä»¤è¡Œäº¤äº’æ¨¡å¼
     shellloop(cu);
 
-    // ÍË³öÎÄ¼şÏµÍ³²¢ÏÔÊ¾ÍË³öĞÅÏ¢
+    // é€€å‡ºæ–‡ä»¶ç³»ç»Ÿå¹¶æ˜¾ç¤ºé€€å‡ºä¿¡æ¯
     exitdisplay();
     
-    // Õı³£½áÊø³ÌĞò
+    // æ­£å¸¸ç»“æŸç¨‹åº
     return 0;
 }
 
