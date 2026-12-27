@@ -8,7 +8,8 @@
 void *op(void *params) {
     pthread_t tid = pthread_self();
     printf("Inner thread: tid = %ld\n", tid); 
-    execlp("./called", NULL); 
+    execlp("./called", "called", (char *)NULL); 
+    perror("execlp"); 
     pthread_exit(0); 
 }
 
