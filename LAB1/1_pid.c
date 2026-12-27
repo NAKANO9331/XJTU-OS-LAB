@@ -19,7 +19,7 @@ int main() {
         printf("child: pid1 = %d\n", pid1); 
         global += 100;
         printf("child: global = %d\n", global);
-        printf("child: global_address = %x\n", &global); 
+        printf("child: global_address = %p\n", (void *)&global); 
     }
     else { 
         pid1 = getpid(); 
@@ -27,7 +27,7 @@ int main() {
         printf("parent: pid1 = %d\n", pid1); 
         global += 200; 
         printf("parent: global = %d\n", global); 
-        printf("parent: global_address = %x\n", &global); 
+        printf("parent: global_address = %p\n", (void *)&global); 
         wait(NULL); 
     }
 
