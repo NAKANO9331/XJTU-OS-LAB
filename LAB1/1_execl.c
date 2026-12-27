@@ -31,8 +31,8 @@ int main() {
     if (pthread_create(&thread1, NULL, op1, NULL) != 0) {
         perror("Failed to create thread1"); 
         exit(1); 
+    }
 
-        
     if (pthread_create(&thread2, NULL, op2, NULL) != 0) {
         perror("Failed to create thread2");
         exit(1); 
